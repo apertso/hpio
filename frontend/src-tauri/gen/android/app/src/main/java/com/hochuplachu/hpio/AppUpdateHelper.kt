@@ -31,9 +31,17 @@ object AppUpdateHelper {
 
     @JvmStatic
     fun fetchLatestRelease(): String {
-        val connection = openConnection(RELEASE_API)
-        connection.setRequestProperty("Accept", "application/vnd.github+json")
-        return readBody(connection)
+        // Заголовки задаём до connect(): после подключения setRequestProperty бросает IllegalStateException
+        return try {
+            val connection = openConnection(
+                RELEASE_API,
+                mapOf("Accept" to "application/vnd.github+json"),
+            )
+            readBody(connection)
+        } catch (error: Exception) {
+            Log.e(TAG, "Failed to fetch latest release", error)
+            throw error
+        }
     }
 
     /**
@@ -172,12 +180,18 @@ object AppUpdateHelper {
         if (error != null) throw error
     }
 
-    private fun openConnection(url: String): HttpURLConnection {
+    private fun openConnection(
+        url: String,
+        headers: Map<String, String> = emptyMap(),
+    ): HttpURLConnection {
         val connection = URL(url).openConnection() as HttpURLConnection
         connection.instanceFollowRedirects = true
         connection.connectTimeout = 20_000
         connection.readTimeout = 300_000
         connection.setRequestProperty("User-Agent", "hpio-android")
+        for ((name, value) in headers) {
+            connection.setRequestProperty(name, value)
+        }
         connection.connect()
         val code = connection.responseCode
         if (code !in 200..299) {

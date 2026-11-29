@@ -12,6 +12,7 @@ import {
   BanknotesIcon,
   TagIcon,
   InformationCircleIcon,
+  UsersIcon,
 } from "@heroicons/react/24/outline";
 import { User } from "../context/AuthContext";
 import { localizeHref } from "../i18n/localePath";
@@ -101,6 +102,8 @@ const MobileNavigationDrawer: React.FC<MobileNavigationDrawerProps> = ({
         return <ArchiveBoxIcon className="size-[18px]" />;
       case "/categories":
         return <Squares2X2Icon className="size-[18px]" />;
+      case "/admin/users":
+        return <UsersIcon className="size-[18px]" />;
       case "/incomes":
         return <BanknotesIcon className="size-[18px]" />;
       case "/sources":
@@ -408,6 +411,7 @@ const MobileNavigationDrawer: React.FC<MobileNavigationDrawerProps> = ({
               <Link
                 key={item.to}
                 to={item.to}
+                aria-current={isActive ? "page" : undefined}
                 onClick={onClose}
                 className={`flex items-center gap-3 px-3 h-10 rounded-md text-sm font-medium transition-colors cursor-pointer ${
                   isActive

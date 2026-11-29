@@ -367,9 +367,6 @@ class PaymentNotificationListenerService : NotificationListenerService() {
             tempFile.writeText(trimmedNotifications.toString())
             tempFile.renameTo(file)
 
-            // Показываем локальное уведомление пользователю
-            showPaymentNotification(trimmedNotifications.length())
-
             // Отправляем событие для уведомления приложения
             broadcastNewNotification()
         } catch (e: Exception) {
@@ -393,30 +390,6 @@ class PaymentNotificationListenerService : NotificationListenerService() {
             LoggerUtil.debug(this, TAG, "Broadcast sent: NEW_NOTIFICATION")
         } catch (e: Exception) {
             LoggerUtil.error(this, TAG, "Error broadcasting notification event", e)
-        }
-    }
-
-    private fun showPaymentNotification(count: Int) {
-        try {
-            val title: String
-            val body: String
-
-            if (count == 1) {
-                title = "Новое предложение платежа"
-                body = "Откройте приложение для обработки"
-            } else {
-                title = "Новые предложения платежей"
-                body = "У вас $count предложений для обработки"
-            }
-
-            NotificationPermissionHelper.showLocalNotification(
-                this,
-                title,
-                body,
-                count
-            )
-        } catch (e: Exception) {
-            LoggerUtil.error(this, TAG, "Error showing payment notification", e)
         }
     }
 

@@ -1904,7 +1904,61 @@ export const updateOverdueStatuses = async () => {
   }
 };
 
-// --- Новая функция: Получить статистику для дашборда за текущий месяц (2.3, 2.5) ---
+export async function getPaymentsDueForReminder(userId: string, date: string): Promise<PaymentInstance[]> {
+  return db.Payment.findAll({
+    where: { userId, remind: true, status: { [Op.in]: ["upcoming", "overdue"] }, dueDate: date },
+    order: [["id", "ASC"]],
+  });
+}
+
+export async function getRecordedSpending(
+  userId: string,
+  startDate: string,
+  endDate: string,
+  timezone: string,
+  preferredCurrency: string,
+  today: string,
+): Promise<{ amount: number; currency: string } | null> {
+  const payments = await db.Payment.findAll({
+    where: {
+      userId,
+      status: "completed",
+      completedAt: {
+        [Op.between]: [
+          fromZonedTime(`${startDate}T00:00:00`, timezone),
+          fromZonedTime(`${endDate}T23:59:59.999`, timezone),
+        ],
+      },
+    },
+    attributes: ["id", "amount", "currency", "status", "dueDate", "completedAt"],
+  });
+  if (payments.length === 0) return null;
+  const recorded = payments.map((payment) => ({
+    ...payment.toJSON(),
+    completedAt: payment.completedAt instanceof Date ? payment.completedAt : null,
+  }));
+
+  const currency = normalizePaymentCurrency(preferredCurrency);
+  const rateDates = new Set<string>();
+  for (const payment of recorded) {
+    if (normalizePaymentCurrency(payment.currency) === currency) continue;
+    const date = getRateDate(payment, timezone, today);
+    if (date) rateDates.add(date);
+  }
+  const [byDate, current] = await Promise.all([
+    getUsdRatesForDates(rateDates),
+    rateDates.size ? getUsdRates().catch((error: unknown) => {
+      logger.warn("Current exchange rates unavailable for spending insights", error);
+      return null;
+    }) : null,
+  ]);
+  const stats = calculateDashboardStats(recorded, [], {
+    startDate, endDate, timezone, currency, today, rates: { byDate, current },
+  });
+  return stats.totalCompletedAmount === null ? null : { amount: Number(stats.totalCompletedAmount), currency };
+}
+
+// Статистика для дашборда за выбранный период.
 export const getDashboardStats = async (
   userId: string,
   startDate?: string,

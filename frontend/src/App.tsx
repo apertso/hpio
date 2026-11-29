@@ -38,6 +38,7 @@ import VerificationBanner, {
   VerificationIndicator,
 } from './components/VerificationBanner';
 import AppUpdateBanner from './components/AppUpdateBanner';
+import { useAppUpdate } from './context/AppUpdateContext';
 import { ThemeSwitcher } from './components/ThemeSwitcher';
 import { LandingTopBar } from './components/LandingTopBar';
 import PublicLocaleSync from './components/PublicLocaleSync';
@@ -101,6 +102,7 @@ const IncomesPage = React.lazy(() => import('./pages/IncomesPage'));
 const AutomationRulesPage = React.lazy(
   () => import('./pages/AutomationRulesPage'),
 );
+const UserStatisticsPage = React.lazy(() => import('./pages/UserStatisticsPage'));
 
 const NATIVE_NOTIFICATION_EVENT = 'hpio-native-notification';
 
@@ -109,6 +111,7 @@ const NATIVE_NOTIFICATION_EVENT = 'hpio-native-notification';
 function App() {
   const { t, language } = useLanguage();
   const { isAuthenticated, user, logout, token } = useAuth();
+  const { checkForUpdate } = useAppUpdate();
   const navigate = useNavigate();
   const location = useLocation();
   const { showToast } = useToast();
@@ -154,15 +157,16 @@ function App() {
   const incomeCardsEnabled = isIncomeAndCardsEnabled();
   const tagsAndCategoriesEnabled = isTagsAndCategoriesEnabled();
   const tagsEnabled = tagsAndCategoriesEnabled;
-  const canManageCategories = Boolean(user?.isAdmin);
+  const isAdmin = Boolean(user?.isAdmin);
 
   const mobileNavItems = [
     { to: '/dashboard', label: t('Главная') },
     { to: '/payments', label: t('Платежи') },
-    ...(canManageCategories
+    ...(isAdmin
       ? [
           { to: '/categories', label: t('Категории') },
           { to: '/automation-rules', label: t('Автоматизация') },
+          { to: '/admin/users', label: t('Статистика пользователей') },
         ]
       : []),
     ...(tagsEnabled ? [{ to: '/tags', label: t('Теги') }] : []),
@@ -417,18 +421,29 @@ function App() {
 
     logger.info('App init: listeners active');
 
-    if (isTauriMobile()) {
-      import('./api/fcmApi').then(
-        async ({ getPendingNavigation, clearPendingNavigation }) => {
-          const action = await getPendingNavigation();
-          if (action) {
-            await clearPendingNavigation();
-            if (action === 'archive') navigate('/payments?tab=archive');
-            else if (action !== 'main') navigate('/dashboard');
-          }
-        },
-      );
-    }
+    let readingNavigation = false;
+    let active = true;
+    const handleNotificationNavigation = async (): Promise<void> => {
+      if (!isTauriMobile() || readingNavigation) return;
+      readingNavigation = true;
+      try {
+        const { getPendingNavigation, clearPendingNavigation } = await import('./api/fcmApi');
+        const action = await getPendingNavigation();
+        if (!action || !active) return;
+        await clearPendingNavigation();
+        if (!active) return;
+        if (action === 'update') {
+          void checkForUpdate(true);
+          navigate('/settings');
+        }
+        else if (action === 'archive') navigate('/payments?tab=archive');
+        else if (action !== 'main') navigate('/dashboard');
+      } finally {
+        readingNavigation = false;
+      }
+    };
+    void handleNotificationNavigation();
+    window.addEventListener('hpio-notification-navigation', handleNotificationNavigation);
 
     // Используем ref чтобы избежать бесконечного цикла useEffect
     processNotificationsRef.current?.();
@@ -451,17 +466,21 @@ function App() {
     }
 
     const handleVisibility = () => {
-      if (document.visibilityState === 'visible')
+      if (document.visibilityState === 'visible') {
         processNotificationsRef.current?.();
+        void handleNotificationNavigation();
+      }
     };
     document.addEventListener('visibilitychange', handleVisibility);
 
     return () => {
+      active = false;
+      window.removeEventListener('hpio-notification-navigation', handleNotificationNavigation);
       window.removeEventListener(NATIVE_NOTIFICATION_EVENT, handleNativeEvent);
       document.removeEventListener('visibilitychange', handleVisibility);
       if (unlistenTauri) unlistenTauri();
     };
-  }, [isAuthenticated, navigate]);
+  }, [isAuthenticated, navigate, checkForUpdate]);
 
   // Сбрасываем заголовок при смене страницы до того, как новая страница задаст свой
   // (эффекты макета выполняются раньше обычных), чтобы в шапке не оставалось чужое название
@@ -760,7 +779,7 @@ function App() {
         <Route path="/payments" element={<PaymentsPage />} />
         <Route path="/payments/new" element={<PaymentEditPage />} />
         <Route path="/payments/edit/:id" element={<PaymentEditPage />} />
-        {canManageCategories && (
+        {isAdmin && (
           <>
             <Route path="/categories" element={<CategoriesPage />} />
             <Route path="/categories/new" element={<CategoryEditPage />} />
@@ -768,6 +787,10 @@ function App() {
             <Route path="/automation-rules" element={<AutomationRulesPage />} />
           </>
         )}
+        <Route
+          path="/admin/users"
+          element={isAdmin ? <UserStatisticsPage /> : <Navigate to="/dashboard" replace />}
+        />
         {tagsEnabled && (
           <>
             <Route path="/tags" element={<TagsPage />} />

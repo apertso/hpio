@@ -2,12 +2,14 @@
 import React from "react";
 import { Navigate, Outlet } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
+import useAccountActivity from "../hooks/useAccountActivity";
 import Spinner from "./Spinner";
 
 // Компонент для защиты маршрутов
 // Требует, чтобы пользователь был аутентифицирован для доступа к вложенным маршрутам (Outlet)
 const ProtectedRoute: React.FC = () => {
-  const { isAuthenticated, loading } = useAuth();
+  const { isAuthenticated, loading, token } = useAuth();
+  useAccountActivity(isAuthenticated && !loading ? token : null);
 
   // Пока загружается состояние аутентификации, ничего не рендерим или показываем спиннер
   if (loading) {

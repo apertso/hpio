@@ -146,6 +146,11 @@ export const pageMetadata: Record<string, PageConfig> = {
       "Управляйте правилами автоматизации платежей и категориями для мерчантов.",
   },
 
+  "user-statistics": {
+    ...privateConfig,
+    ogTitle: "Статистика пользователей",
+  },
+
   cards: {
     ...privateConfig,
     ogTitle: "Источники",

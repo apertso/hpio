@@ -18,6 +18,7 @@ import {
   Squares2X2Icon,
   SunIcon,
   TagIcon,
+  UsersIcon,
   WalletIcon,
 } from "@heroicons/react/24/outline";
 import { useLanguage } from "../context/LanguageContext";
@@ -204,7 +205,7 @@ const AppSidebar: React.FC<{ demo?: boolean }> = ({ demo = false }) => {
     return () => window.removeEventListener("keydown", handler);
   }, [demo, toggleCollapsed]);
 
-  const canManageCategories = Boolean(user?.isAdmin);
+  const isAdmin = !demo && Boolean(user?.isAdmin);
   const tagsEnabled = demo || isTagsAndCategoriesEnabled();
   const incomeCardsEnabled = !demo && isIncomeAndCardsEnabled();
   const path = demo ? "/dashboard" : location.pathname;
@@ -222,10 +223,11 @@ const AppSidebar: React.FC<{ demo?: boolean }> = ({ demo = false }) => {
   ];
 
   const manageItems: SidebarItem[] = [
-    ...(canManageCategories
+    ...(isAdmin
       ? [
           { to: "/categories", label: t("Категории"), icon: Squares2X2Icon, match: (p: string) => p.startsWith("/categories") },
           { to: "/automation-rules", label: t("Автоматизация"), icon: BoltIcon, match: (p: string) => p.startsWith("/automation-rules") },
+          { to: "/admin/users", label: t("Статистика пользователей"), icon: UsersIcon, match: (p: string) => p === "/admin/users" },
         ]
       : []),
     ...(tagsEnabled

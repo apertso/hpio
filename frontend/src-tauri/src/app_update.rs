@@ -1,10 +1,11 @@
 #[cfg(target_os = "android")]
-fn call_helper(
+pub(crate) fn call_helper(
+    helper: &str,
     method: &str,
     signature: &str,
     url: Option<&str>,
 ) -> Result<String, String> {
-    use jni::objects::{JObject, JValue};
+    use jni::objects::JObject;
     use jni::{AttachGuard, JavaVM};
     use std::os::raw::c_void;
 
@@ -23,7 +24,7 @@ fn call_helper(
         ),
         None => None,
     };
-    let outcome = invoke_helper(&mut env, &context, method, signature, url_arg.as_ref());
+    let outcome = invoke_helper(&mut env, &context, helper, method, signature, url_arg.as_ref());
     if outcome.is_err() {
         // Незакрытое Java-исключение при отсоединении потока роняет весь процесс,
         // поэтому сбрасываем его и возвращаем ошибку во фронтенд
@@ -36,6 +37,7 @@ fn call_helper(
 fn invoke_helper(
     env: &mut jni::JNIEnv,
     context: &jni::objects::JObject,
+    helper: &str,
     method: &str,
     signature: &str,
     url_arg: Option<&jni::objects::JString>,
@@ -49,7 +51,7 @@ fn invoke_helper(
         .and_then(|value| value.l())
         .map_err(|e| format!("Failed to get app ClassLoader: {:?}", e))?;
     let class_name = env
-        .new_string("com.hochuplachu.hpio.AppUpdateHelper")
+        .new_string(format!("com.hochuplachu.hpio.{helper}"))
         .map_err(|e| format!("Failed to create class name string: {:?}", e))?;
     let class: JClass = env
         .call_method(
@@ -59,7 +61,7 @@ fn invoke_helper(
             &[JValue::Object(&class_name)],
         )
         .and_then(|value| value.l())
-        .map_err(|e| format!("Failed to load AppUpdateHelper: {:?}", e))?
+        .map_err(|e| format!("Failed to load {helper}: {:?}", e))?
         .into();
 
     let result = match url_arg {
@@ -86,7 +88,7 @@ fn invoke_helper(
 pub fn fetch_latest_github_release() -> Result<String, String> {
     #[cfg(target_os = "android")]
     {
-        call_helper("fetchLatestRelease", "()Ljava/lang/String;", None)
+        call_helper("AppUpdateHelper", "fetchLatestRelease", "()Ljava/lang/String;", None)
     }
     #[cfg(not(target_os = "android"))]
     {
@@ -98,7 +100,7 @@ pub fn fetch_latest_github_release() -> Result<String, String> {
 pub fn android_device_arch() -> Result<String, String> {
     #[cfg(target_os = "android")]
     {
-        call_helper("deviceArch", "()Ljava/lang/String;", None)
+        call_helper("AppUpdateHelper", "deviceArch", "()Ljava/lang/String;", None)
     }
     #[cfg(not(target_os = "android"))]
     {
@@ -111,6 +113,7 @@ pub fn install_github_release_apk(url: String) -> Result<String, String> {
     #[cfg(target_os = "android")]
     {
         call_helper(
+            "AppUpdateHelper",
             "startInstall",
             "(Landroid/content/Context;Ljava/lang/String;)Ljava/lang/String;",
             Some(&url),

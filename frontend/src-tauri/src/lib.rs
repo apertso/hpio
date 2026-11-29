@@ -132,6 +132,7 @@ pub fn run() {
         notifications::check_autostart_enabled,
         notifications::open_autostart_settings,
         fcm::get_fcm_token,
+        fcm::configure_android_notifications,
         fcm::get_pending_navigation,
         fcm::clear_pending_navigation,
         app_update::fetch_latest_github_release,

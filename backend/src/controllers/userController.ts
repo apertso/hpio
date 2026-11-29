@@ -3,12 +3,44 @@ import * as authService from "../services/authService";
 import logger from "../config/logger";
 import crypto from "crypto";
 import { StorageFactory } from "../services/storage/StorageFactory";
-import db from "../models";
 import { sendDeveloperTestEmail } from "../services/emailService";
+import { parseAndroidNotificationDevice } from "../services/androidNotificationPolicy";
 
 const getErrorMessage = (error: unknown): string => {
   if (error instanceof Error) return error.message;
   return String(error);
+};
+
+export const getUserStatistics = async (req: Request, res: Response): Promise<void> => {
+  res.setHeader("Cache-Control", "no-store");
+  if (!req.user?.isAdmin) {
+    res.status(403).json({ message: "Access denied." });
+    return;
+  }
+
+  const input = req.query.page;
+  const page = input === undefined ? 1 : typeof input === "string" ? Number(input) : NaN;
+  if (!Number.isInteger(page) || page < 1 || page > 2_147_483_647) {
+    res.status(400).json({ message: "Invalid page number." });
+    return;
+  }
+
+  try {
+    res.json(await authService.getUserStatistics(page));
+  } catch (error) {
+    logger.error("Error fetching user statistics:", error);
+    res.status(500).json({ message: "Failed to fetch user statistics." });
+  }
+};
+
+export const recordUserActivity = async (req: Request, res: Response): Promise<void> => {
+  try {
+    await authService.recordUserActivity(req.user!.id);
+    res.status(204).end();
+  } catch (error) {
+    logger.error("Error recording account activity:", error);
+    res.status(500).json({ message: "Failed to record account activity." });
+  }
 };
 
 // Получить профиль пользователя
@@ -36,6 +68,7 @@ export const getMe = async (req: Request, res: Response) => {
       photoPath: user.photoPath ?? null,
       emailNotifications: user.emailNotifications,
       pushNotifications: user.pushNotifications,
+      notificationMode: user.notificationMode,
       notificationTime: user.notificationTime,
       timezone: (user as any).timezone,
       preferredCurrency: (user as any).preferredCurrency,
@@ -171,25 +204,28 @@ export const sendTestEmailNotification = async (
   }
 };
 
-// Register or update FCM token
-export const registerFcmToken = async (req: Request, res: Response) => {
+// Регистрация токена и возможностей Android-устройства.
+export const registerFcmToken = async (req: Request, res: Response): Promise<void> => {
   try {
-    const { token } = req.body;
-    if (!token) {
-      return res.status(400).json({ message: "FCM token is required." });
+    const { token, device } = (req.body ?? {}) as { token?: unknown; device?: unknown };
+    if (typeof token !== "string" || !token.trim() || token.length > 4096) {
+      res.status(400).json({ message: "Invalid FCM token." });
+      return;
     }
 
-    const user = await db.User.findByPk(req.user!.id);
-    if (!user) {
-      return res.status(404).json({ message: "User not found." });
+    const parsedDevice = parseAndroidNotificationDevice(device);
+    if (device !== undefined && !parsedDevice) {
+      res.status(400).json({ message: "Invalid Android notification registration." });
+      return;
     }
-
-    user.fcmToken = token;
-    await user.save();
+    if (!(await authService.saveFcmRegistration(req.user!.id, token, parsedDevice ?? undefined))) {
+      res.status(404).json({ message: "User not found." });
+      return;
+    }
 
     logger.info(`FCM token registered for user ${req.user!.id}`);
     res.json({ success: true, message: "FCM token registered successfully." });
-  } catch (error: any) {
+  } catch (error: unknown) {
     logger.error(
       `Error registering FCM token for user ${req.user!.id}:`,
       error

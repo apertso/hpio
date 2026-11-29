@@ -1,5 +1,24 @@
 import { DataTypes, Sequelize, Model, Optional } from "sequelize";
 
+export type NotificationMode = "none" | "minimal" | "standard";
+
+export interface AndroidNotificationDevice {
+  installationId: string;
+  version: string;
+  arch: string;
+  language: "ru" | "en";
+  allowed: { reminder: boolean; insight: boolean; update: boolean };
+}
+
+export interface ScheduledNotificationDelivery {
+  reminderDate?: string;
+  reminderIds?: string[];
+  emailReminderIds?: string[];
+  insightDate?: string;
+  insightPeriod?: string;
+  release?: { installationId: string; version: string };
+}
+
 interface UserAttributes {
   id: string;
   email: string;
@@ -11,11 +30,15 @@ interface UserAttributes {
   verificationTokenExpires?: Date | null;
   emailNotifications: boolean;
   pushNotifications: boolean;
+  notificationMode: NotificationMode;
+  androidNotificationDevice?: AndroidNotificationDevice | null;
+  scheduledNotificationDelivery?: ScheduledNotificationDelivery | null;
   notificationTime: string; // Format HH:mm
   timezone: string;
   preferredCurrency: string;
   fcmToken?: string | null;
   isAdmin: boolean;
+  lastActiveAt: Date | null;
   createdAt: Date;
   updatedAt: Date;
   // Add other user attributes here if needed
@@ -33,10 +56,12 @@ interface UserCreationAttributes
     | "verificationTokenExpires"
     | "emailNotifications"
     | "pushNotifications"
+    | "notificationMode"
     | "notificationTime"
     | "timezone"
     | "preferredCurrency"
     | "isAdmin"
+    | "lastActiveAt"
   > {}
 
 export interface UserInstance
@@ -97,6 +122,13 @@ export default (sequelize: Sequelize, dataTypes: typeof DataTypes) => {
         allowNull: false,
         defaultValue: false,
       },
+      notificationMode: {
+        type: dataTypes.STRING(8),
+        allowNull: false,
+        defaultValue: "none",
+      },
+      androidNotificationDevice: { type: dataTypes.JSONB, allowNull: true },
+      scheduledNotificationDelivery: { type: dataTypes.JSONB, allowNull: true },
       notificationTime: {
         type: dataTypes.STRING(5), // HH:mm
         allowNull: false,
@@ -120,6 +152,10 @@ export default (sequelize: Sequelize, dataTypes: typeof DataTypes) => {
         type: dataTypes.BOOLEAN,
         allowNull: false,
         defaultValue: false,
+      },
+      lastActiveAt: {
+        type: dataTypes.DATE,
+        allowNull: true,
       },
       createdAt: {
         type: dataTypes.DATE,

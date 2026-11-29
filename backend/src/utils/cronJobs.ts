@@ -21,12 +21,7 @@ import {
   TASK_CLEANUP_ORPHANED_SERIES,
   TASK_CREATE_FUNDS_SNAPSHOTS,
 } from "../services/taskLockService";
-import {
-  sendPaymentReminderEmail,
-  // Placeholder for future push service
-} from "../services/emailService";
-import db from "../models";
-import { Op } from "sequelize";
+import { sendScheduledNotifications } from "../services/scheduledNotificationService";
 
 const setupCronJobs = () => {
   // ЗАДАЧА 1: Актуализация статусов просроченных платежей.
@@ -83,130 +78,15 @@ const setupCronJobs = () => {
     }
   });
 
-  // ЗАДАЧА 3: Отправка уведомлений о платежах.
-  // ЧТО ДЕЛАЕТ: Каждую минуту проверяет, не наступило ли у кого-то из пользователей время для уведомлений.
-  // Если наступило, находит все платежи этого пользователя, которые должны быть оплачены сегодня и помечены для напоминания,
-  // и отправляет уведомление (Email/Push).
-  // ВРЕМЯ: Каждую минуту (только в продакшене).
+  // ЗАДАЧА 3: Уведомления по локальному расписанию пользователя.
   if (process.env.NODE_ENV === "production") {
     cron.schedule("* * * * *", async () => {
       try {
-        // 1. Получаем ВСЕХ пользователей, у которых включены уведомления.
-        // Проверка времени будет произведена в коде приложения, так как MS SQL не поддерживает IANA-таймзоны (напр., 'Europe/Moscow').
-        const potentialUsers = await db.User.findAll({
-          where: {
-            [Op.or]: [
-              { emailNotifications: true },
-              { pushNotifications: true },
-            ],
-            isVerified: true,
-          },
-        });
-
-        const now = new Date();
-
-        // 2. Фильтруем пользователей в коде, проверяя их локальное время.
-        const usersToNotify = potentialUsers.filter((user) => {
-          try {
-            // Форматируем текущее время в таймзоне пользователя в "HH:mm"
-            const timeInZone = new Intl.DateTimeFormat("en-GB", {
-              timeZone: user.timezone,
-              hour: "2-digit",
-              minute: "2-digit",
-              hour12: false,
-            }).format(now);
-
-            // Сравниваем с временем, указанным в настройках пользователя
-            return timeInZone === user.notificationTime;
-          } catch (e) {
-            logger.error(
-              `Invalid timezone for user ${user.id}: ${user.timezone}`
-            );
-            return false; // Игнорируем пользователя с невалидной таймзоной
-          }
-        });
-
-        if (usersToNotify.length === 0) {
-          return;
-        }
-
-        const today = new Date();
-        today.setHours(0, 0, 0, 0);
-        const tomorrow = new Date(today);
-        tomorrow.setDate(today.getDate() + 1);
-
-        for (const user of usersToNotify) {
-          const paymentsToRemind = await db.Payment.findAll({
-            where: {
-              userId: user.id,
-              remind: true,
-              status: { [Op.in]: ["upcoming", "overdue"] },
-              dueDate: {
-                [Op.gte]: today,
-                [Op.lt]: tomorrow,
-              },
-            },
-          });
-
-          if (paymentsToRemind.length === 0) {
-            continue;
-          }
-
-          const notificationMethods = [];
-          if (user.emailNotifications) notificationMethods.push("email");
-          if (user.pushNotifications) notificationMethods.push("push");
-
-          logger.info(
-            `Sending ${paymentsToRemind.length} reminders to ${
-              user.email
-            } via ${notificationMethods.join(", ")}`
-          );
-
-          for (const payment of paymentsToRemind) {
-            if (user.emailNotifications) {
-              const currency = payment.currency || "RUB";
-              await sendPaymentReminderEmail(
-                user.email,
-                user.name,
-                payment.title,
-                payment.amount,
-                payment.dueDate,
-                currency
-              );
-            }
-
-            if (user.pushNotifications) {
-              const { sendPushNotification } = await import(
-                "../services/fcmService"
-              );
-
-              if (user.fcmToken) {
-                const formattedAmount = new Intl.NumberFormat("ru-RU", {
-                  style: "currency",
-                  currency: payment.currency || "RUB",
-                }).format(payment.amount);
-
-                await sendPushNotification(user.fcmToken, {
-                  title: "Напоминание о платеже",
-                  body: `Сегодня нужно оплатить "${payment.title}" на сумму ${formattedAmount}`,
-                  clickAction: "main",
-                });
-              } else {
-                logger.warn(
-                  `User ${user.id} has push notifications enabled but no FCM token registered.`
-                );
-              }
-            }
-          }
-        }
-      } catch (error) {
+        await sendScheduledNotifications();
+      } catch (error: unknown) {
         logger.error("Cron: Error in notification sending job", error);
       }
     });
-  } else {
-    logger.info(
-      "Skipping notification cron job in non-production environment."
-    );
   }
 
   // ЗАДАЧА 4: Очистка "осиротевших" серий.

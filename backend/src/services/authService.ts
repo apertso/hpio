@@ -4,14 +4,15 @@ import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
 import { config } from "../config/appConfig";
 import logger from "../config/logger";
-import { UserInstance } from "../models/User";
-import { Op } from "sequelize";
+import type { AndroidNotificationDevice, UserInstance } from "../models/User";
+import { Op, QueryTypes } from "sequelize";
 import path from "path";
 import fs from "fs/promises";
 import { sendPasswordResetEmail, sendVerificationEmail } from "./emailService";
 import crypto from "crypto";
 import { StorageFactory } from "./storage/StorageFactory";
 import { deleteAllUserSeries } from "./seriesService";
+import { resolveNotificationMode } from "./androidNotificationPolicy";
 
 // Вспомогательная функция для валидации пароля
 const validatePassword = (password: string): string | null => {
@@ -114,6 +115,7 @@ export const registerUser = async (
       isVerified: user.isVerified,
       isAdmin: user.isAdmin,
       photoPath: user.photoPath,
+      notificationMode: user.notificationMode,
       timezone: user.timezone, // <-- ADD THIS LINE
       preferredCurrency: user.preferredCurrency,
     };
@@ -151,6 +153,7 @@ export const loginUser = async (email: string, password: string) => {
       photoPath: user.photoPath,
       emailNotifications: user.emailNotifications,
       pushNotifications: user.pushNotifications,
+      notificationMode: user.notificationMode,
       notificationTime: user.notificationTime,
       timezone: user.timezone, // <-- ADD THIS LINE
       preferredCurrency: user.preferredCurrency,
@@ -234,7 +237,7 @@ export const resetPassword = async (token: string, newPassword: string) => {
 };
 
 // Получение профиля пользователя
-export const getUserProfile = async (userId: string) => {
+export const getUserProfile = async (userId: string): Promise<UserInstance> => {
   const user = await db.User.findByPk(userId, {
     attributes: [
       "id",
@@ -246,6 +249,7 @@ export const getUserProfile = async (userId: string) => {
       "isAdmin",
       "emailNotifications",
       "pushNotifications",
+      "notificationMode",
       "notificationTime",
       "timezone",
       "preferredCurrency",
@@ -265,6 +269,110 @@ export const getAllUsers = async (): Promise<UserInstance[]> => {
   });
 };
 
+export const getNotificationUsers = async (): Promise<UserInstance[]> =>
+  db.User.findAll({
+    attributes: ["id", "timezone", "notificationTime"],
+    where: {
+      isVerified: true,
+      [Op.or]: [
+        { emailNotifications: true },
+        { notificationMode: { [Op.ne]: "none" }, fcmToken: { [Op.ne]: null } },
+      ],
+    },
+  });
+
+export async function withNotificationUser(
+  userId: string,
+  run: (user: UserInstance) => Promise<void>,
+): Promise<void> {
+  await db.sequelize.transaction(async (transaction) => {
+    const user = await db.User.findByPk(userId, { transaction, lock: transaction.LOCK.UPDATE });
+    if (!user) return;
+    await run(user);
+    await user.save({ transaction, silent: true });
+  });
+}
+
+export async function saveFcmRegistration(
+  userId: string,
+  token: string,
+  device?: AndroidNotificationDevice,
+): Promise<boolean> {
+  let found = false;
+  await withNotificationUser(userId, async (user) => {
+    found = true;
+    if (device || user.fcmToken !== token) user.androidNotificationDevice = device ?? null;
+    user.fcmToken = token;
+  });
+  return found;
+}
+
+export const recordUserActivity = async (userId: string): Promise<void> => {
+  const now = new Date();
+  await db.User.update(
+    { lastActiveAt: now },
+    {
+      where: {
+        id: userId,
+        [Op.or]: [
+          { lastActiveAt: null },
+          { lastActiveAt: { [Op.lte]: new Date(now.getTime() - 60_000) } },
+        ],
+      },
+      // Активность не должна менять время редактирования профиля и его ETag.
+      silent: true,
+    }
+  );
+};
+
+type StatisticsAccount = Pick<UserInstance, "id" | "name" | "email"> & {
+  createdAt: string;
+  lastActiveAt: string | null;
+};
+
+interface UserStatistics {
+  totalUsers: number;
+  newUsers: number;
+  activeUsers: number;
+  users: StatisticsAccount[];
+  pageCount: number;
+}
+
+export const getUserStatistics = async (page: number): Promise<UserStatistics> => {
+  const pageSize = 50;
+  const tableName = db.User.getTableName();
+  const usersTable = typeof tableName === "string"
+    ? db.sequelize.getQueryInterface().quoteIdentifier(tableName)
+    : String(tableName);
+  const order = '"lastActiveAt" DESC NULLS LAST, "createdAt" DESC, id ASC';
+  const [report] = await db.sequelize.query<{
+    total: string;
+    recent: string;
+    active: string;
+    users: StatisticsAccount[];
+  }>(
+    `SELECT COUNT(*) AS total,
+            COUNT(*) FILTER (WHERE "createdAt" >= CURRENT_TIMESTAMP - INTERVAL '168 hours') AS recent,
+            COUNT(*) FILTER (WHERE "lastActiveAt" >= CURRENT_TIMESTAMP - INTERVAL '168 hours') AS active,
+            (SELECT COALESCE(json_agg(accounts ORDER BY ${order}), '[]'::json)
+             FROM (SELECT id, name, email, "createdAt", "lastActiveAt"
+                   FROM ${usersTable}
+                   ORDER BY ${order}
+                   LIMIT $limit OFFSET $offset) AS accounts) AS users
+     FROM ${usersTable}`,
+    { bind: { limit: pageSize, offset: (page - 1) * pageSize }, type: QueryTypes.SELECT }
+  );
+
+  const totalUsers = Number(report.total);
+  return {
+    totalUsers,
+    newUsers: Number(report.recent),
+    activeUsers: Number(report.active),
+    users: report.users,
+    pageCount: Math.max(1, Math.ceil(totalUsers / pageSize)),
+  };
+};
+
 // Обновление профиля пользователя (email, пароль)
 export const updateUserProfile = async (
   userId: string,
@@ -275,82 +383,87 @@ export const updateUserProfile = async (
     currentPassword?: string;
     emailNotifications?: boolean;
     pushNotifications?: boolean;
+    notificationMode?: unknown;
     notificationTime?: string;
     timezone?: string;
     preferredCurrency?: string;
   }
-) => {
-  const user = await db.User.findByPk(userId);
-  if (!user) {
-    throw new Error("Пользователь не найден.");
-  }
-
-  // Обновление имени
-  if (data.name) {
-    user.name = data.name;
-  }
-
-  // Update notification settings
-  if (typeof data.emailNotifications === "boolean") {
-    user.emailNotifications = data.emailNotifications;
-  }
-  if (typeof data.pushNotifications === "boolean") {
-    user.pushNotifications = data.pushNotifications;
-  }
-  if (data.notificationTime) {
-    // TODO: Validate HH:mm format
-    user.notificationTime = data.notificationTime;
-  }
-
-  if (data.timezone) {
-    // <-- ADD THIS BLOCK
-    // TODO: Optionally validate against a list of IANA timezones
-    user.timezone = data.timezone;
-  }
-  if (data.preferredCurrency) {
-    user.preferredCurrency = data.preferredCurrency.toUpperCase();
-  }
-
-  // Обновление email
-  if (data.email && data.email !== user.email) {
-    const existingUser = await db.User.findOne({
-      where: { email: data.email, id: { [Op.ne]: userId } },
-    });
-    if (existingUser) {
-      throw new Error("Пользователь с таким Email уже существует.");
+): Promise<UserInstance> => {
+  await db.sequelize.transaction(async (transaction) => {
+    const user = await db.User.findByPk(userId, { transaction, lock: transaction.LOCK.UPDATE });
+    if (!user) {
+      throw new Error("Пользователь не найден.");
     }
-    user.email = data.email;
-    user.isVerified = false;
-    const verificationToken = crypto.randomBytes(32).toString("hex");
-    user.verificationToken = verificationToken;
-    user.verificationTokenExpires = new Date(Date.now() + 24 * 60 * 60 * 1000); // 24 часа
 
-    const verificationLink = `${config.frontendUrl}/verify-email?token=${verificationToken}`;
-    sendVerificationEmail(user.email, user.name, verificationLink).catch(
-      (err) => {
-        logger.error("Error sending verification email on email change:", err);
+    // Обновление имени
+    if (data.name) {
+      user.name = data.name;
+    }
+
+    // Старые клиенты продолжают читать и записывать булевую настройку.
+    if (typeof data.emailNotifications === "boolean") {
+      user.emailNotifications = data.emailNotifications;
+    }
+    if (data.notificationMode !== undefined || typeof data.pushNotifications === "boolean") {
+      user.notificationMode = resolveNotificationMode(user.notificationMode, data.notificationMode, data.pushNotifications);
+      user.pushNotifications = user.notificationMode !== "none";
+    }
+    if (data.notificationTime) {
+      // TODO: Validate HH:mm format
+      user.notificationTime = data.notificationTime;
+    }
+
+    if (data.timezone) {
+      // <-- ADD THIS BLOCK
+      // TODO: Optionally validate against a list of IANA timezones
+      user.timezone = data.timezone;
+    }
+    if (data.preferredCurrency) {
+      user.preferredCurrency = data.preferredCurrency.toUpperCase();
+    }
+
+    // Обновление email
+    if (data.email && data.email !== user.email) {
+      const existingUser = await db.User.findOne({
+        where: { email: data.email, id: { [Op.ne]: userId } },
+        transaction,
+      });
+      if (existingUser) {
+        throw new Error("Пользователь с таким Email уже существует.");
       }
-    );
-  }
+      user.email = data.email;
+      user.isVerified = false;
+      const verificationToken = crypto.randomBytes(32).toString("hex");
+      user.verificationToken = verificationToken;
+      user.verificationTokenExpires = new Date(Date.now() + 24 * 60 * 60 * 1000); // 24 часа
 
-  // Обновление пароля
-  if (data.password) {
-    if (!data.currentPassword) {
-      throw new Error("Текущий пароль обязателен для смены пароля.");
+      const verificationLink = `${config.frontendUrl}/verify-email?token=${verificationToken}`;
+      sendVerificationEmail(user.email, user.name, verificationLink).catch(
+        (err) => {
+          logger.error("Error sending verification email on email change:", err);
+        }
+      );
     }
-    const isMatch = await bcrypt.compare(data.currentPassword, user.password);
-    if (!isMatch) {
-      throw new Error("Неверный текущий пароль.");
-    }
-    const passwordError = validatePassword(data.password);
-    if (passwordError) {
-      throw new Error(passwordError);
-    }
-    const salt = await bcrypt.genSalt(10);
-    user.password = await bcrypt.hash(data.password, salt);
-  }
 
-  await user.save();
+    // Обновление пароля
+    if (data.password) {
+      if (!data.currentPassword) {
+        throw new Error("Текущий пароль обязателен для смены пароля.");
+      }
+      const isMatch = await bcrypt.compare(data.currentPassword, user.password);
+      if (!isMatch) {
+        throw new Error("Неверный текущий пароль.");
+      }
+      const passwordError = validatePassword(data.password);
+      if (passwordError) {
+        throw new Error(passwordError);
+      }
+      const salt = await bcrypt.genSalt(10);
+      user.password = await bcrypt.hash(data.password, salt);
+    }
+
+    await user.save({ transaction });
+  });
   logger.info(`User profile updated for user ID: ${userId}`);
   return await getUserProfile(userId); // Возвращаем обновленный профиль
 };

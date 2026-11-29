@@ -33,7 +33,7 @@ interface AppUpdateContextValue {
   /** Скрыть баннер до выхода следующей версии */
   dismiss: () => void;
   /** Проверить обновление, если кэш результата устарел */
-  checkForUpdate: () => Promise<void>;
+  checkForUpdate: (force?: boolean) => Promise<void>;
 }
 
 const AppUpdateContext = createContext<AppUpdateContextValue | null>(null);
@@ -63,10 +63,10 @@ export const AppUpdateProvider: React.FC<{ children: React.ReactNode }> = ({
   const lastCheckRef = useRef(0);
   const isCheckingRef = useRef(false);
 
-  const checkForUpdate = useCallback(async (): Promise<void> => {
+  const checkForUpdate = useCallback(async (force = false): Promise<void> => {
     if (!isTauri() || !isTauriMobile()) return;
     if (isCheckingRef.current) return;
-    if (Date.now() - lastCheckRef.current < CHECK_INTERVAL_MS) return;
+    if (!force && Date.now() - lastCheckRef.current < CHECK_INTERVAL_MS) return;
     isCheckingRef.current = true;
     try {
       const found = await findAppUpdate(import.meta.env.VITE_APP_VERSION || "");

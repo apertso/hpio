@@ -11,6 +11,8 @@ import {
   getMe,
   registerFcmToken,
   sendTestEmailNotification,
+  getUserStatistics,
+  recordUserActivity,
 } from "../controllers/userController";
 
 const router = Router();
@@ -20,6 +22,8 @@ router.use(protect);
 
 // Легкий эндпоинт с ETag/Last-Modified для условной выборки
 router.get("/me", getMe);
+router.get("/statistics", getUserStatistics);
+router.post("/activity", recordUserActivity);
 
 router.get("/profile", getProfile);
 router.put("/profile", updateProfile);

@@ -1,4 +1,20 @@
-use serde::{Deserialize, Serialize};
+#[tauri::command(async)]
+pub fn configure_android_notifications(settings: String) -> Result<String, String> {
+    #[cfg(target_os = "android")]
+    {
+        crate::app_update::call_helper(
+            "AndroidNotificationSettings",
+            "configure",
+            "(Landroid/content/Context;Ljava/lang/String;)Ljava/lang/String;",
+            Some(&settings),
+        )
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        let _ = settings;
+        Err("Notification settings are only available on Android".to_string())
+    }
+}
 
 #[tauri::command]
 pub fn get_fcm_token() -> Result<Option<String>, String> {

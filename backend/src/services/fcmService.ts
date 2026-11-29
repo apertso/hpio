@@ -52,16 +52,28 @@ export interface PushNotificationPayload {
  */
 export async function sendPushNotification(
   fcmToken: string,
-  payload: PushNotificationPayload
-): Promise<void> {
+  payload: PushNotificationPayload,
+  delivery?: { userId: string; kind: "reminder" | "insight" | "update"; key: string; ttl: number },
+): Promise<boolean> {
   try {
     await initializeFirebase();
 
     if (!firebaseApp) {
-      return;
+      return false;
     }
 
-    const message: admin.messaging.Message = {
+    const message: admin.messaging.Message = delivery ? {
+      token: fcmToken,
+      data: {
+        ...payload.data,
+        userId: delivery.userId,
+        kind: delivery.kind,
+        key: delivery.key,
+        title: payload.title,
+        body: payload.body,
+      },
+      android: { priority: delivery.kind === "reminder" ? "high" : "normal", ttl: delivery.ttl },
+    } : {
       token: fcmToken,
       notification: {
         title: payload.title,
@@ -81,15 +93,10 @@ export async function sendPushNotification(
     };
 
     await admin.messaging().send(message);
-    logger.info(
-      `Push notification sent successfully to token: ${fcmToken.substring(
-        0,
-        20
-      )}...`
-    );
-  } catch (error) {
+    return true;
+  } catch (error: unknown) {
     logger.error("Failed to send push notification:", error);
-    // Don't throw - we don't want to break the flow if push notification fails
+    return false;
   }
 }
 

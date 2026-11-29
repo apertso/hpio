@@ -260,12 +260,12 @@ export const sendPaymentReminderEmail = async (
   paymentAmount: number,
   dueDate: string,
   currency = "RUB"
-) => {
+): Promise<boolean> => {
   if (!config.smtp.host) {
     logger.warn(
       `[DEV MODE] Email Reminder for ${recipientEmail}: Payment "${paymentTitle}" is due today.`
     );
-    return;
+    return false;
   }
 
   const mailOptions = {
@@ -284,8 +284,10 @@ export const sendPaymentReminderEmail = async (
   try {
     await transporter.sendMail(mailOptions);
     logger.info(`Payment reminder email sent to ${recipientEmail}`);
+    return true;
   } catch (error) {
     logger.error(`Failed to send reminder email to ${recipientEmail}:`, error);
+    return false;
   }
 };
 

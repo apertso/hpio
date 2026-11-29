@@ -49,6 +49,7 @@ class MainActivity : TauriActivity() {
     enableEdgeToEdge()
     setupGlobalExceptionHandler()
     super.onCreate(savedInstanceState)
+    storeNotificationNavigation(intent)
     logAppLifecycle("APP_START")
     registerNotificationReceiver()
     onBackPressedDispatcher.addCallback(this, backCallback)
@@ -126,12 +127,17 @@ class MainActivity : TauriActivity() {
 
   override fun onNewIntent(intent: Intent) {
     super.onNewIntent(intent)
-    intent.getStringExtra("click_action")?.let { action ->
-      getSharedPreferences("app_prefs", Context.MODE_PRIVATE)
-        .edit()
-        .putString("pending_navigation", action)
-        .apply()
-    }
+    storeNotificationNavigation(intent)
+  }
+
+  private fun storeNotificationNavigation(intent: Intent?) {
+    val action = intent?.getStringExtra("click_action") ?: return
+    intent.removeExtra("click_action")
+    getSharedPreferences("app_prefs", Context.MODE_PRIVATE)
+      .edit()
+      .putString("pending_navigation", action)
+      .apply()
+    webView?.evaluateJavascript("window.dispatchEvent(new Event('hpio-notification-navigation'))", null)
   }
 
   override fun onResume() {

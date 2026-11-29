@@ -12,10 +12,12 @@ import React, {
 import axiosInstance from "../api/axiosInstance"; // Ваш настроенный экземпляр axios
 import { useNavigate } from "react-router-dom";
 import logger from "../utils/logger"; // Используем простой логгер на фронтенде
-import userApi from "../api/userApi"; // <-- ADD THIS
-import { isTauriMobile } from "../utils/platform";
+import userApi, { type NotificationMode } from "../api/userApi";
+import { isTauri, isTauriMobile } from "../utils/platform";
 import getErrorMessage from "../utils/getErrorMessage";
 import { resolveCurrency } from "../utils/currencies";
+import { configureAndroidNotifications, getFcmToken, registerFcmToken } from "../api/fcmApi";
+import { useLanguage } from "./LanguageContext";
 
 export interface User {
   id: string;
@@ -25,6 +27,7 @@ export interface User {
   photoPath?: string | null; // <-- ADD THIS
   emailNotifications?: boolean;
   pushNotifications?: boolean;
+  notificationMode?: NotificationMode;
   notificationTime?: string;
   timezone?: string; // <-- ADD THIS LINE
   preferredCurrency?: string;
@@ -42,6 +45,7 @@ interface AuthContextProps {
   register: (name: string, email: string, password: string) => Promise<void>;
   logout: () => void;
   refreshUser: () => Promise<void>; // Синхронное обновление профиля (старый путь)
+  updateNotificationMode: (mode: NotificationMode) => Promise<void>;
   revalidateMe: (reason?: string) => Promise<void>; // Легкая пере-валидация /user/me
 }
 
@@ -51,10 +55,15 @@ const AuthContext = createContext<AuthContextProps | undefined>(undefined);
 
 const USER_STORAGE_KEY = "user";
 
+export function getNotificationMode(user: User | null): NotificationMode {
+  return user?.notificationMode ?? (user?.pushNotifications ? "minimal" : "none");
+}
+
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
   children,
 }) => {
   const navigate = useNavigate();
+  const { language } = useLanguage();
   // Инициализируем состояние, пытаясь получить данные из localStorage
   const [user, setUser] = useState<User | null>(() => {
     const storedUser = localStorage.getItem(USER_STORAGE_KEY);
@@ -70,9 +79,19 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
   const inflightRef = useRef(0);
   const pollRef = useRef<number | null>(null);
   const focusDebounceRef = useRef<number | null>(null);
+  const registeredDeviceRef = useRef("");
+  const modeSavingRef = useRef(false);
 
   // Функция выхода
   const logout = useCallback(() => {
+    inflightRef.current++;
+    etagRef.current = null;
+    registeredDeviceRef.current = "";
+    if (isTauri() && isTauriMobile()) {
+      void configureAndroidNotifications("", "none", "ru").catch((error: unknown) => {
+        logger.error("Failed to clear Android notification settings:", error);
+      });
+    }
     localStorage.removeItem("jwtToken");
     localStorage.removeItem(USER_STORAGE_KEY);
     delete axiosInstance.defaults.headers.common["Authorization"]; // Удаляем заголовок Authorization
@@ -202,65 +221,78 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
     };
   }, [user, user?.isVerified, revalidateMe]);
 
-  // Первичная пере-валидация при монтировании
+  // Первичная пере-валидация при монтировании.
   useEffect(() => {
-    revalidateMe();
-
-    let onlineListener: (() => void) | null = null;
-
-    if (isTauriMobile()) {
-      (async () => {
-        try {
-          const { getFcmToken, registerFcmToken } = await import(
-            "../api/fcmApi"
-          );
-          const fcmToken = await getFcmToken();
-          if (!fcmToken) {
-            return;
-          }
-
-          const attemptRegister = async () => {
-            if (!navigator.onLine) {
-              return false;
-            }
-            await registerFcmToken(fcmToken);
-            logger.info("FCM token registered successfully");
-            return true;
-          };
-
-          const registered = await attemptRegister();
-          if (!registered) {
-            onlineListener = async () => {
-              try {
-                const success = await attemptRegister();
-                if (success) {
-                  if (onlineListener) {
-                    window.removeEventListener("online", onlineListener);
-                    onlineListener = null;
-                  }
-                }
-              } catch (listenerError) {
-                logger.error(
-                  "Failed to register FCM token after reconnect:",
-                  listenerError
-                );
-              }
-            };
-            window.addEventListener("online", onlineListener);
-          }
-        } catch (error) {
-          logger.error("Failed to register FCM token:", error);
-        }
-      })();
-    }
-    return () => {
-      if (onlineListener) {
-        window.removeEventListener("online", onlineListener);
-        onlineListener = null;
-      }
-    };
+    void revalidateMe();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  const userId = user?.id ?? "";
+  const notificationMode = getNotificationMode(user);
+  useEffect(() => {
+    if (!isTauri() || !isTauriMobile()) return;
+    const controller = new AbortController();
+    let syncing = false;
+    const sync = async (): Promise<void> => {
+      if (syncing || controller.signal.aborted || modeSavingRef.current ||
+        token !== localStorage.getItem("jwtToken")) return;
+      syncing = true;
+      try {
+        const device = await configureAndroidNotifications(token ? userId : "", notificationMode, language);
+        if (!userId || !token || !navigator.onLine || controller.signal.aborted) return;
+        const fcmToken = await getFcmToken();
+        if (!fcmToken || controller.signal.aborted) return;
+        const key = JSON.stringify([userId, fcmToken, device, language]);
+        if (key === registeredDeviceRef.current) return;
+        await registerFcmToken(fcmToken, { ...device, language }, token, controller.signal);
+        if (!controller.signal.aborted) registeredDeviceRef.current = key;
+      } catch (error: unknown) {
+        if (!controller.signal.aborted) logger.warn("Failed to sync Android notification settings:", error);
+      } finally {
+        syncing = false;
+      }
+    };
+    const onVisible = (): void => {
+      if (document.visibilityState === "visible") void sync();
+    };
+    void sync();
+    window.addEventListener("online", onVisible);
+    window.addEventListener("focus", onVisible);
+    document.addEventListener("visibilitychange", onVisible);
+    // Токен FCM может появиться после запуска WebView или смениться во время работы.
+    const timer = window.setInterval(onVisible, 60_000);
+    return () => {
+      controller.abort();
+      window.removeEventListener("online", onVisible);
+      window.removeEventListener("focus", onVisible);
+      document.removeEventListener("visibilitychange", onVisible);
+      window.clearInterval(timer);
+    };
+  }, [token, userId, notificationMode, language]);
+
+  const updateNotificationMode = useCallback(async (mode: NotificationMode): Promise<void> => {
+    if (!token || !userId || token !== localStorage.getItem("jwtToken")) return;
+    const android = isTauri() && isTauriMobile();
+    const configure = async (next: NotificationMode): Promise<void> => {
+      if (android && token === localStorage.getItem("jwtToken")) {
+        await configureAndroidNotifications(userId, next, language);
+      }
+    };
+    modeSavingRef.current = true;
+    try {
+      if (mode === "none") await configure(mode);
+      const updated = await userApi.updateNotificationMode(mode, token);
+      if (token !== localStorage.getItem("jwtToken")) return;
+      inflightRef.current++;
+      setUser(updated);
+      localStorage.setItem(USER_STORAGE_KEY, JSON.stringify(updated));
+    } catch (error: unknown) {
+      if (mode === "none") await configure(notificationMode);
+      throw error;
+    } finally {
+      modeSavingRef.current = false;
+    }
+  }, [token, userId, notificationMode, language]);
 
   // Полное обновление профиля (старый путь)
   const refreshUser = useCallback(async () => {
@@ -324,6 +356,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
         const regUserData: User = {
           emailNotifications: true,
           pushNotifications: false,
+          notificationMode: "none",
           notificationTime: "09:30",
           ...registeredUser,
         };
@@ -361,6 +394,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
       register,
       logout,
       refreshUser,
+      updateNotificationMode,
       revalidateMe,
     }),
     [
@@ -372,6 +406,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
       register,
       logout,
       refreshUser,
+      updateNotificationMode,
       revalidateMe,
     ]
   );

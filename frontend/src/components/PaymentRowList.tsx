@@ -17,7 +17,8 @@ import { localizedCategoryName } from "../utils/categoryLabel";
 import { parseCalendarDate } from "../utils/dateUtils";
 import { groupOverdueBySeries, PaymentRowItem } from "../utils/groupOverduePayments";
 import { DropdownOption } from "./DropdownButton";
-import PaymentIconDisplay from "./PaymentIconDisplay";
+import PaymentIconBadge from "./PaymentIconBadge";
+import { daysUntil, dueToneClass, useDueLabel } from "../hooks/useDueLabel";
 import { RowActions } from "./Table";
 
 export type PaymentListMode = "active" | "all" | "archive" | "trash";
@@ -170,11 +171,14 @@ const PaymentRowList: React.FC<PaymentRowListProps> = ({
   // Мобильная строка: на всю ширину экрана (компенсируем боковой отступ страницы),
   // чтобы зона нажатия и подсветка были во всю ширину, а текст остался на месте
   const mobileRowX = "-mx-3 px-4 md:mx-0";
-  // Список: на мобильных — плоские строки с едва заметными разделителями,
-  // на десктопе — строки с разделителями цвета рамки
-  const listClass = `divide-y divide-black/[0.06] dark:divide-white/[0.05] md:divide-[var(--ui-border)] ${
+  // Список: на десктопе — строки с разделителями цвета рамки; на мобильных — тонкая линия,
+  // которая начинается от колонки текста (как в списках главной), а не от края экрана
+  const listClass = `md:divide-y md:divide-[var(--ui-border)] ${
     isPlain ? "" : "md:border-b md:border-[var(--ui-border)]"
   }`;
+  // Отступ линии: край строки (1rem) + иконка (2.25rem) + зазор (0.75rem)
+  const mobileDivider =
+    "relative after:absolute after:bottom-0 after:left-16 after:right-4 after:h-px after:bg-black/[0.06] last:after:hidden dark:after:bg-white/[0.05] md:after:hidden";
   // Группы (Просрочено, Сегодня, Позже) отделены чуть большим отступом
   const groupGap = "[&>section+section]:mt-7 md:[&>section+section]:mt-5";
   const { t, locale, language } = useLanguage();
@@ -184,6 +188,7 @@ const PaymentRowList: React.FC<PaymentRowListProps> = ({
     () => new Intl.DateTimeFormat(locale, { day: "numeric", month: "short" }),
     [locale]
   );
+  const dueLabel = useDueLabel();
   const monthFormatter = useMemo(
     () => new Intl.DateTimeFormat(locale, { month: "long", year: "numeric" }),
     [locale]
@@ -304,7 +309,7 @@ const PaymentRowList: React.FC<PaymentRowListProps> = ({
     isPlain ? "md:rounded-md" : ""
   }`;
   const renderSeriesOccurrences = (item: PaymentRowItem, totalText: string): React.ReactNode => (
-    <li>
+    <li className={mobileDivider}>
       <ul aria-label={t("Пропущенные платежи: {1}", item.occurrences.length)}>
         {item.occurrences.map((occurrence) => {
           const isActionable = !occurrence.isVirtual;
@@ -325,12 +330,11 @@ const PaymentRowList: React.FC<PaymentRowListProps> = ({
                 isOccurrenceSelected ? "bg-black/[0.04] dark:bg-white/[0.05]" : "",
               ].join(" ")}
             >
-              {/* Линия под иконкой статуса связывает периоды с их серией */}
+              {/* Линия под иконкой платежа связывает периоды с их серией */}
               <span
                 aria-hidden="true"
-                className="relative w-3.5 shrink-0 self-stretch before:absolute before:inset-y-0 before:left-1/2 before:w-px before:-translate-x-1/2 before:bg-gray-200 dark:before:bg-white/[0.08]"
+                className="relative w-9 shrink-0 self-stretch before:absolute before:inset-y-0 before:left-1/2 before:w-px before:-translate-x-1/2 before:bg-gray-200 dark:before:bg-white/[0.08] md:w-8"
               />
-              <span aria-hidden="true" className="hidden size-4 shrink-0 md:block" />
               <span
                 className={`min-w-0 flex-1 truncate tabular-nums ${
                   isActionable ? "text-gray-800 dark:text-gray-200" : "text-gray-500 dark:text-gray-400"
@@ -361,7 +365,7 @@ const PaymentRowList: React.FC<PaymentRowListProps> = ({
               onClick={() => onMergeSeries(item.occurrences)}
               className={`${seriesFooterButton} font-medium text-indigo-600 dark:text-indigo-400`}
             >
-              <span aria-hidden="true" className="w-3.5 shrink-0" />
+              <span aria-hidden="true" className="w-9 shrink-0 md:w-8" />
               <ArrowsPointingInIcon className="size-4 shrink-0" />
               <span className="min-w-0 flex-1 truncate">{t("Оплатить одним платежом")}</span>
               <span className="shrink-0 tabular-nums">{totalText}</span>
@@ -376,7 +380,7 @@ const PaymentRowList: React.FC<PaymentRowListProps> = ({
               onClick={() => onCompleteSeries(item.occurrences)}
               className={`${seriesFooterButton} text-gray-500 hover:text-gray-900 dark:text-gray-400 dark:hover:text-gray-100`}
             >
-              <span aria-hidden="true" className="w-3.5 shrink-0" />
+              <span aria-hidden="true" className="w-9 shrink-0 md:w-8" />
               <CheckCircleIcon className="size-4 shrink-0" />
               <span className="min-w-0 flex-1 truncate">{t("Отметить все выполненными")}</span>
             </button>
@@ -394,7 +398,7 @@ const PaymentRowList: React.FC<PaymentRowListProps> = ({
     const expandKey = `${groupKey}:${item.key}`;
     const isSeriesExpanded = isSeriesGroup && expandedSeries.has(expandKey);
     const due = parseCalendarDate(occurrences[0].dueDate);
-    const isToday = startOfDay(due) === today;
+    const dueIn = daysUntil(due);
     const isClosed = payment.status === "completed" || payment.status === "deleted";
     const isSelected = !isSeriesGroup && selectedId === payment.id;
     const dateValue = isClosed
@@ -416,10 +420,16 @@ const PaymentRowList: React.FC<PaymentRowListProps> = ({
     const titleClass = isClosed
       ? "text-gray-500 dark:text-gray-400"
       : "text-gray-900 dark:text-gray-50";
-    const dateClass =
-      payment.status === "overdue"
-        ? "text-red-600 dark:text-red-400"
-        : "text-gray-500 dark:text-gray-400";
+    // Срок окрашен так же, как в списках главной: просроченный — красным, сегодняшний — янтарным
+    const dueTone = isClosed ? null : payment.status === "overdue" || dueIn < 0 ? "overdue" : dueIn === 0 ? "today" : null;
+    const dateClass = dueToneClass(dueTone) || "text-gray-500 dark:text-gray-400";
+    // Активные платежи — «Сегодня», «Завтра», «1 дек.»; архив и корзина — дата выполнения или удаления
+    const dateText = isClosed ? shortDate.format(dateValue) : dueLabel(dateValue, { weekday: false });
+    // Приглушаем иконку закрытого платежа только там, где он стоит среди открытых (вкладка «Все»):
+    // в архиве и корзине у всех строк один статус, а цветная иконка помогает узнать платёж
+    const isMutedIcon = isClosed && mode !== "archive" && mode !== "trash";
+    // На мобильных строка шире колонки «Срок» — день недели помещается, как в списках главной
+    const mobileDateText = isClosed ? dateText : dueLabel(dateValue);
     const attachment =
       payment.filePath && payment.fileName && onDownloadFile ? (
         <button
@@ -464,51 +474,46 @@ const PaymentRowList: React.FC<PaymentRowListProps> = ({
         className={[
           "group cursor-pointer text-sm transition-colors",
           // Мобильные: плоская строка по фону страницы с крупной зоной нажатия
-          "py-3.5 active:bg-black/[0.03] dark:active:bg-white/[0.04]",
+          "py-3 active:bg-black/[0.03] dark:active:bg-white/[0.04]",
           mobileRowX,
+          // Раскрытая серия не отделяется чертой от своих периодов
+          isSeriesExpanded ? "md:border-b-0" : mobileDivider,
           // Десктоп: строка списка
-          "md:flex md:h-11 md:items-center md:gap-3 md:py-0 md:hover:bg-gray-50 md:dark:hover:bg-white/[0.025]",
+          "md:flex md:h-12 md:items-center md:gap-3 md:py-0 md:hover:bg-gray-50 md:dark:hover:bg-white/[0.025]",
           mdPadX,
           isPlain ? "md:rounded-md" : "",
           isSelected ? "bg-black/[0.04] dark:bg-white/[0.05]" : "",
-          // Раскрытая серия не отделяется чертой от своих периодов
-          isSeriesExpanded ? "border-b-0" : "",
         ].join(" ")}
       >
-        {/* Мобильная карточка: название и сумма, ниже — тип, категория и срок */}
+        {/* Мобильная строка — как в списках главной: иконка в круге, название и срок, сумма справа */}
         <div className="flex items-center gap-3 md:hidden">
-          <PaymentStatusIcon payment={payment} isToday={isToday} />
+          <PaymentIconBadge payment={payment} muted={isMutedIcon} />
           <div className="min-w-0 flex-1">
-            <div className="flex items-baseline gap-3">
-              <span className="flex min-w-0 flex-1 items-baseline gap-1.5">
-                <span className={`min-w-0 truncate font-medium ${titleClass}`}>
-                  {payment.title}
-                </span>
-                {seriesBadge}
+            <span className="flex min-w-0 items-center gap-1.5">
+              <span className={`min-w-0 truncate font-medium ${titleClass}`}>
+                {payment.title}
               </span>
-              <span className="shrink-0 font-medium tabular-nums text-gray-900 dark:text-gray-50">
-                {amountText}
-              </span>
-            </div>
-            <div className="mt-0.5 flex h-5 items-center gap-1.5 text-xs text-gray-500 dark:text-gray-400">
-              <span className="flex size-3.5 shrink-0 items-center justify-center [&_svg]:size-3.5 [&_svg]:text-gray-400! dark:[&_svg]:text-gray-500!">
-                <PaymentIconDisplay payment={payment} sizeClass="size-3.5" />
-              </span>
-              {meta && <span className="min-w-0 truncate">{meta}</span>}
+              {seriesBadge}
+            </span>
+            <span className="mt-0.5 flex h-5 min-w-0 items-center gap-1.5 text-xs text-gray-500 dark:text-gray-400">
+              <span className={`shrink-0 tabular-nums ${dateClass}`}>{mobileDateText}</span>
+              {meta && (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <span className="min-w-0 truncate">{meta}</span>
+                </>
+              )}
               {attachment}
-              <span className={`ml-auto shrink-0 tabular-nums ${dateClass}`}>
-                {shortDate.format(dateValue)}
-              </span>
-            </div>
+            </span>
           </div>
+          <span className="shrink-0 font-medium tabular-nums text-gray-900 dark:text-gray-50">
+            {amountText}
+          </span>
         </div>
 
         {/* Десктопная строка */}
         <div className="hidden md:contents">
-          <PaymentStatusIcon payment={payment} isToday={isToday} />
-          <span className="flex size-4 shrink-0 items-center justify-center [&_svg]:size-4 [&_svg]:text-gray-500! dark:[&_svg]:text-gray-400!">
-            <PaymentIconDisplay payment={payment} sizeClass="size-4" />
-          </span>
+          <PaymentIconBadge payment={payment} size="sm" muted={isMutedIcon} />
           <span className={`min-w-0 truncate font-medium ${titleClass}`} title={payment.title}>
             {payment.title}
           </span>
@@ -535,7 +540,7 @@ const PaymentRowList: React.FC<PaymentRowListProps> = ({
               </span>
             )}
             <span className={`w-16 text-right text-xs tabular-nums ${dateClass}`}>
-              {shortDate.format(dateValue)}
+              {dateText}
             </span>
             <span className="w-28 text-right font-medium tabular-nums text-gray-900 dark:text-gray-50">
               {amountText}
@@ -572,9 +577,9 @@ const PaymentRowList: React.FC<PaymentRowListProps> = ({
               {Array.from({ length: rowCount }).map((_, i) => (
                 <div
                   key={i}
-                  className={`flex h-[68px] items-center gap-3 ${mobileRowX} md:h-11 ${mdPadX}`}
+                  className={`flex h-[64px] items-center gap-3 ${mobileRowX} md:h-12 ${mdPadX}`}
                 >
-                  <div className="size-3.5 rounded-full bg-gray-100 dark:bg-white/[0.06] animate-pulse" />
+                  <div className="size-9 shrink-0 rounded-full bg-gray-100 dark:bg-white/[0.06] animate-pulse md:size-8" />
                   <div
                     className="h-3 rounded-sm bg-gray-100 dark:bg-white/[0.06] animate-pulse"
                     style={{ width: `${[14, 10, 12][i % 3]}rem` }}
@@ -611,7 +616,8 @@ const PaymentRowList: React.FC<PaymentRowListProps> = ({
         <div
           className={`flex h-8 items-center gap-3 border-b border-[var(--ui-border)] text-xs font-medium text-gray-500 dark:text-gray-400 ${padX}`}
         >
-          <span className="pl-[44px]">{t("Платёж")}</span>
+          {/* Отступ — ширина иконки (2rem) и зазора (0.75rem): подпись стоит над названием */}
+          <span className="pl-11">{t("Платёж")}</span>
           <span className="ml-auto flex shrink-0 items-center gap-4">
             <span className="hidden w-40 @min-[40rem]:inline">{t("Категория")}</span>
             <span className="w-16 text-right">
@@ -655,7 +661,7 @@ const PaymentRowList: React.FC<PaymentRowListProps> = ({
                 const hiddenItems = group.items.slice(groupLimit);
                 const hidden = hiddenItems.flatMap((i) => i.occurrences);
                 return (
-                  <li>
+                  <li className={mobileDivider}>
                     <button
                       type="button"
                       onClick={() => toggleGroup(group.key)}

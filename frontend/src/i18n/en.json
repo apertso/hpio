@@ -1115,8 +1115,6 @@
   "Сравнение с": "Compared with",
   "{1}% к {2}": "{1}% vs {2}",
   "В прошлом периоде расходов не было": "No spending in the previous period",
-  "Оценка в {1} по курсу на дату операции": "Estimate in {1} at the exchange rate on each transaction date",
-  "Оценка в {1}; где нет исторического курса, использован текущий": "Estimate in {1}; current rates are used where historical rates are unavailable",
   "Пересчёт в {1} недоступен. Показаны суммы в исходных валютах.": "Conversion to {1} is unavailable. Amounts are shown in their original currencies.",
   "Не удалось загрузить баланс в {1}.": "Could not load the balance in {1}.",
   "Наблюдения недоступны: нет курса для пересчёта в {1}.": "Insights are unavailable: no exchange rate to convert to {1}.",
@@ -1143,7 +1141,8 @@
   "Мы отправили ссылку для подтверждения на ваш новый email.": "We sent a confirmation link to your new email.",
   "Сменить email?": "Change email?",
   "Сменить email": "Change email",
-  "Email будет сразу изменён на {1}, и его нужно будет подтвердить по ссылке из письма. До подтверждения адрес будет считаться неподтверждённым — даже если вы вернёте прежний email.": "Your email will be changed to {1} right away, and you will need to verify it using the link we send. Until then your address stays unverified — even if you switch back to your previous email.",
+  "Email будет сразу изменён на {1}, и его нужно будет подтвердить по ссылке из письма. До подтверждения адрес будет считаться неподтверждённым — даже если вы вернёте прежний email.": "Your email will be changed to {1} right away, and you will need to verify it using the link we send. Until then your address stays unverified — even if you switch back to your previous email."
+,
   "Выполнить все ({1})": "Mark all complete ({1})",
   "Пропущенные платежи: {1}": "Missed payments: {1}",
   "Отметить все выполненными": "Mark all as complete",
@@ -1158,5 +1157,9 @@
   "Пропущенные платежи серии ({1}, {2}) будут заменены одним платежом. Отдельные платежи за эти периоды будут удалены, серия продолжится со следующего периода.": "The {1} missed payments in this series ({2}) will be replaced with one payment. The separate payments for these periods will be removed, and the series will continue from the next period.",
   "Оплата пропущенных платежей: {1}": "Paying missed payments: {1}",
   "Периоды {1} будут закрыты этим платежом: укажите фактическую сумму и дату оплаты. Серия не удаляется и продолжится со следующего периода.": "This payment will cover {1}. Enter the actual amount and payment date. The series is kept and continues from the next period.",
-  "Сразу отметить объединённый платёж выполненным": "Mark the combined payment as complete right away"
+  "Сразу отметить объединённый платёж выполненным": "Mark the combined payment as complete right away",
+  "Завтра": "Tomorrow",
+  "Вчера": "Yesterday",
+  "Смотреть все": "View all",
+  "Нет предстоящих платежей": "No upcoming payments"
 }

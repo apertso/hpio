@@ -12,7 +12,7 @@ import getErrorMessage from "../utils/getErrorMessage";
 import { useNavigate } from "react-router-dom";
 import { useToast } from "../context/ToastContext"; // Import useToast
 import ConfirmModal from "../components/ConfirmModal"; // Import ConfirmModal
-import PaymentIconDisplay from "../components/PaymentIconDisplay";
+import PaymentIconBadge from "../components/PaymentIconBadge";
 import { CategoriesTable } from "../components";
 import type { SegmentedControlOption } from "../components/SegmentedControl";
 import { BuiltinIcon } from "../utils/builtinIcons";
@@ -102,10 +102,9 @@ const CategoryListItem: React.FC<{
       className || ""
     }`}
   >
-    <div className="flex items-center gap-4">
-      <PaymentIconDisplay
+    <div className="flex items-center gap-3">
+      <PaymentIconBadge
         payment={{ id: category.id, builtinIconName: category.builtinIconName }}
-        sizeClass="h-8 w-8"
       />
       <p className="font-medium text-gray-900 dark:text-gray-100">
         {localizedCategoryName(category, language)}

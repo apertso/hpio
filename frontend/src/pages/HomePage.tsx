@@ -1,8 +1,7 @@
 // src/pages/HomePage.tsx
-import { buildMergeOverduePath } from "../utils/groupOverduePayments";
+import { buildMergeOverduePath, groupOverdueBySeries } from "../utils/groupOverduePayments";
 import { useLanguage } from "../context/LanguageContext";
 import { useAuth, usePreferredCurrency } from "../context/AuthContext";
-import PaymentRowList from "../components/PaymentRowList";
 import {
   PageContent,
   PageHeader,
@@ -21,9 +20,11 @@ import {
   type InsightRange,
 } from "../utils/dashboardInsights";
 import DashboardHero from "../components/dashboard/DashboardHero";
+import UpcomingPaymentsWidget from "../components/dashboard/UpcomingPaymentsWidget";
+import CompactPaymentList from "../components/dashboard/CompactPaymentList";
 import Money from "../components/dashboard/Money";
 import { formatCurrencyTotals, formatMoney } from "../utils/currencies";
-import { calculateStatsFromPayments, previousCompletedTotal, ratesNoteKey, type DashboardStats } from "../utils/dashboardStats";
+import { calculateStatsFromPayments, previousCompletedTotal, type DashboardStats } from "../utils/dashboardStats";
 import React, {
   useState,
   useEffect,
@@ -31,7 +32,7 @@ import React, {
   useMemo,
   useRef,
 } from "react";
-import PaymentIconDisplay from "../components/PaymentIconDisplay";
+import PaymentIconBadge from "../components/PaymentIconBadge";
 import axiosInstance from "../api/axiosInstance"; // Для получения данных
 import logger from "../utils/logger";
 import useApi from "../hooks/useApi"; // Import useApi
@@ -39,8 +40,7 @@ import { useTheme } from "../context/ThemeContext"; // Import useTheme
 import { DropdownButton } from "../components/DropdownButton";
 import DatePicker from "../components/DatePicker";
 
-import { Link, useNavigate } from "react-router-dom";
-import { ArrowRightIcon, CheckCircleIcon as CheckCircleOutlineIcon } from "@heroicons/react/24/outline";
+import { useNavigate } from "react-router-dom";
 import { useToast } from "../context/ToastContext"; // Import useToast
 import ConfirmCompletionDateModal from "../components/ConfirmCompletionDateModal"; // Import ConfirmCompletionDateModal
 import ConfirmModal from "../components/ConfirmModal"; // Import ConfirmModal
@@ -101,6 +101,14 @@ import { usePageTitle } from "../context/PageTitleContext";
 import { isIncomeAndCardsEnabled } from "../utils/featureFlags";
 import TotalFundsWidget from "../components/TotalFundsWidget"; // <-- New
 import FundsTrendWidget from "../components/FundsTrendWidget"; // <-- New
+
+// Окно загрузки ближайших платежей: просроченные приходят всегда, а месяца вперёд
+// хватает, чтобы найти несколько ближайших будущих платежей (в т.ч. ежемесячных)
+const UPCOMING_WINDOW_DAYS = 31;
+// Сколько ближайших платежей показывает виджет на главной
+const NEAREST_PAYMENTS_LIMIT = 5;
+const OVERDUE_LIST_ID = "dashboard-overdue-payments";
+
 // Define the raw API fetch function for upcoming payments
 const fetchUpcomingPaymentsApi = async (
   days: number
@@ -187,8 +195,6 @@ const HomePage: React.FC<{ demo?: DashboardDemo }> = ({ demo }) => {
     if (!demo) setPageTitle("");
   }, [demo, setPageTitle, t]);
 
-  const [upcomingDays, setUpcomingDays] = useState<3 | 7 | 10 | 14 | 21>(10);
-
   const {
     data: rawUpcomingPayments,
     isLoading: isLoadingPayments,
@@ -213,11 +219,11 @@ const HomePage: React.FC<{ demo?: DashboardDemo }> = ({ demo }) => {
         amount: typeof p.amount === "string" ? parseFloat(p.amount) : p.amount,
       }));
 
-      // Filter for upcoming/overdue payments within the date range
-      // (in case offline data contains all payments)
+      // Оставляем предстоящие и просроченные в пределах окна
+      // (офлайн-данные могут содержать все платежи)
       const now = new Date();
       const futureDate = new Date(now);
-      futureDate.setDate(futureDate.getDate() + upcomingDays);
+      futureDate.setDate(futureDate.getDate() + UPCOMING_WINDOW_DAYS);
 
       payments = payments.filter((p) => {
         if (p.status !== "upcoming" && p.status !== "overdue") {
@@ -236,13 +242,18 @@ const HomePage: React.FC<{ demo?: DashboardDemo }> = ({ demo }) => {
       // Не помечаем как loaded на null (ошибка/отмена) - чтобы не показать "нет данных" ложно
       setUpcomingPayments([]); // Clear payments if raw data is null (e.g., on error)
     }
-  }, [demo, rawUpcomingPayments, upcomingDays]);
+  }, [demo, rawUpcomingPayments]);
 
-  // Effect to trigger the fetch on mount and when upcomingDays changes
+  // Перезагрузка ближайших платежей (после выполнения, удаления и т.п.)
+  const refreshUpcoming = (): void => {
+    executeFetchUpcomingPayments(UPCOMING_WINDOW_DAYS);
+  };
+
+  // Загрузка при монтировании и по сигналу сброса
   useEffect(() => {
-    if (!demo) executeFetchUpcomingPayments(upcomingDays);
+    if (!demo) executeFetchUpcomingPayments(UPCOMING_WINDOW_DAYS);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [demo, upcomingDays, resetKey]); // Removed executeFetchUpcomingPayments to prevent infinite loop
+  }, [demo, resetKey]); // executeFetchUpcomingPayments не в зависимостях, чтобы не зациклить загрузку
 
   // --- Состояние для данных дашборда ---
   const [fetchedStats, setStats] = useState<DashboardStats | null>(null);
@@ -304,25 +315,43 @@ const HomePage: React.FC<{ demo?: DashboardDemo }> = ({ demo }) => {
     useState<PaymentData | null>(null);
   const [shouldCloseMobilePanel, setShouldCloseMobilePanel] = useState(false);
   const selectedMobilePaymentId = mobileActionsPayment?.id ?? null;
-  const mobileListRef = useRef<HTMLDivElement | null>(null);
 
   // Какое распределение показывать в блоке категорий
   const [breakdownType, setBreakdownType] = useState<"expense" | "income">("expense");
 
-  // Фильтр списка ближайших: "overdue" или конкретная дата YYYY-MM-DD
-  const [dueFilter, setDueFilter] = useState<string | null>(null);
-  const filteredUpcoming = useMemo(() => {
-    if (!dueFilter) return upcomingPayments;
-    const todayStart = new Date();
+  // Разбиваем платежи по сроку: просроченные (раскрываются из суммы к оплате),
+  // сегодняшние и будущие (виджет ближайших платежей)
+  const { overduePayments, dueTodayPayments, nearestPayments } = useMemo(() => {
+    const todayStart = demo ? new Date(demo.today) : new Date();
     todayStart.setHours(0, 0, 0, 0);
-    return upcomingPayments.filter((p) => {
+    const todayTime = todayStart.getTime();
+    const overdue: PaymentData[] = [];
+    const dueToday: PaymentData[] = [];
+    const future: PaymentData[] = [];
+    upcomingPayments.forEach((p) => {
+      if (p.status !== "upcoming" && p.status !== "overdue") return;
       const due = parseCalendarDate(p.dueDate);
-      if (dueFilter === "overdue") {
-        return p.status === "overdue" || due < todayStart;
+      due.setHours(0, 0, 0, 0);
+      if (p.status === "overdue" || due.getTime() < todayTime) overdue.push(p);
+      else {
+        if (due.getTime() === todayTime) dueToday.push(p);
+        future.push(p);
       }
-      return p.status !== "overdue" && formatDateToLocal(due) === dueFilter;
     });
-  }, [dueFilter, upcomingPayments]);
+    const byDueDate = (a: PaymentData, b: PaymentData): number =>
+      parseCalendarDate(a.dueDate).getTime() - parseCalendarDate(b.dueDate).getTime();
+    overdue.sort(byDueDate);
+    future.sort(byDueDate);
+    return {
+      overduePayments: overdue,
+      dueTodayPayments: dueToday,
+      nearestPayments: future.slice(0, NEAREST_PAYMENTS_LIMIT),
+    };
+  }, [demo, upcomingPayments]);
+
+  // Список просроченных раскрывается по нажатию на строку «Просрочено» под суммой
+  const [isOverdueOpen, setIsOverdueOpen] = useState(false);
+  const showOverdueList = isOverdueOpen && overduePayments.length > 0;
 
 
   const { startDate, endDate } = useMemo(() => {
@@ -652,7 +681,7 @@ const HomePage: React.FC<{ demo?: DashboardDemo }> = ({ demo }) => {
     if (lastAppliedResetKeyRef.current === resetKey) return;
     lastAppliedResetKeyRef.current = resetKey;
 
-    setUpcomingDays(10);
+    setIsOverdueOpen(false);
     setTimeRange("1d");
     // Always use calendar periods for date calculations
     setPeriodType("month");
@@ -732,32 +761,6 @@ const HomePage: React.FC<{ demo?: DashboardDemo }> = ({ demo }) => {
     navigate(`/payments/edit/${paymentId}`);
   };
 
-  // Скачивание вложений из списка платежей
-  const handleDownloadFile = async (paymentId: string, fileName: string) => {
-    try {
-      const res = await axiosInstance.get(`/files/payment/${paymentId}`, {
-        responseType: "blob",
-      });
-      const url = window.URL.createObjectURL(new Blob([res.data]));
-      const link = document.createElement("a");
-      link.href = url;
-      link.setAttribute("download", fileName);
-      document.body.appendChild(link);
-      link.click();
-      link.parentNode?.removeChild(link);
-      window.URL.revokeObjectURL(url);
-      logger.info(`File downloaded for payment ${paymentId}`);
-    } catch (error: unknown) {
-      const errorMessage =
-        error instanceof Error ? error.message : "Unknown error";
-      logger.error(
-        `Failed to download file for payment ${paymentId}:`,
-        errorMessage
-      );
-      showToast(t("Не удалось скачать файл: {1}", errorMessage), "error");
-    }
-  };
-
   const closeMobilePanel = useCallback(() => {
     setShouldCloseMobilePanel(true);
   }, []);
@@ -769,7 +772,8 @@ const HomePage: React.FC<{ demo?: DashboardDemo }> = ({ demo }) => {
       const target = event.target as HTMLElement | null;
       if (!target) return;
 
-      if (mobileListRef.current?.contains(target)) {
+      // Нажатие по другой строке списков платежей переключает выбор, а не закрывает панель
+      if (target.closest("[data-mobile-payment-list]")) {
         return;
       }
 
@@ -817,7 +821,7 @@ const HomePage: React.FC<{ demo?: DashboardDemo }> = ({ demo }) => {
         : {};
       await axiosInstance.put(`/payments/${paymentId}/complete`, payload);
       showToast(t("Платеж выполнен."), "success");
-      executeFetchUpcomingPayments(upcomingDays);
+      refreshUpcoming();
       fetchDashboardStats({ force: true });
       fetchInsightsStats();
     } catch (error) {
@@ -868,7 +872,7 @@ const HomePage: React.FC<{ demo?: DashboardDemo }> = ({ demo }) => {
           : t("Платежи выполнены."),
         "success"
       );
-      executeFetchUpcomingPayments(upcomingDays);
+      refreshUpcoming();
       fetchDashboardStats({ force: true });
       fetchInsightsStats();
     } catch (error) {
@@ -909,7 +913,7 @@ const HomePage: React.FC<{ demo?: DashboardDemo }> = ({ demo }) => {
       try {
         await axiosInstance.delete(`/payments/${payment.id}`);
         showToast(t("Платеж перемещен в архив."), "info");
-        executeFetchUpcomingPayments(upcomingDays);
+        refreshUpcoming();
         fetchDashboardStats({ force: true });
         fetchInsightsStats();
       } catch (error: unknown) {
@@ -936,7 +940,7 @@ const HomePage: React.FC<{ demo?: DashboardDemo }> = ({ demo }) => {
         `/payments/${deleteRecurringModalState.payment.id}`
       );
       showToast(t("Платеж перемещен в архив."), "info");
-      executeFetchUpcomingPayments(upcomingDays);
+      refreshUpcoming();
       fetchDashboardStats({ force: true });
       fetchInsightsStats();
     } catch (error: unknown) {
@@ -955,7 +959,7 @@ const HomePage: React.FC<{ demo?: DashboardDemo }> = ({ demo }) => {
         `/series/${deleteRecurringModalState.payment.seriesId}`
       );
       showToast(t("Серия платежей была деактивирована."), "success");
-      executeFetchUpcomingPayments(upcomingDays);
+      refreshUpcoming();
       fetchDashboardStats({ force: true });
       fetchInsightsStats();
     } catch (error: unknown) {
@@ -1033,16 +1037,6 @@ const HomePage: React.FC<{ demo?: DashboardDemo }> = ({ demo }) => {
     };
   }, [stats, locale]);
 
-
-
-  const dayOptions = [
-    { label: t("3 дня"), value: 3 },
-    { label: t("7 дней"), value: 7 },
-    { label: t("10 дней"), value: 10 },
-    { label: t("14 дней"), value: 14 },
-    { label: t("21 день"), value: 21 },
-  ];
-
   // Переключение периода статистики (день/неделя/месяц/год)
   const handleTimeRangeChange = (option: TimeRangeOption): void => {
                 const now = new Date();
@@ -1118,21 +1112,45 @@ const HomePage: React.FC<{ demo?: DashboardDemo }> = ({ demo }) => {
         <PageContent>
           {/* Центрированная область: с планшета — основная колонка и боковая справа */}
           <div className="mx-auto max-w-[1080px] space-y-12 md:pt-2 md:pb-8">
-            {/* Сумма к оплате, ближайшие платежи и наблюдения справа */}
-            <div className="grid grid-cols-1 items-start gap-x-6 gap-y-12 md:grid-cols-[minmax(0,1fr)_220px] app-lg:gap-x-10 app-lg:grid-cols-[minmax(0,1fr)_300px]">
+            {/* Сумма к оплате, ближайшие платежи и наблюдения справа.
+                На широких экранах колонки в пропорции ~1.85 : 1 с увеличенным зазором,
+                чтобы список не растягивался; сетка статистики ниже повторяет те же колонки. */}
+            <div className="grid grid-cols-1 items-start gap-x-6 gap-y-10 md:grid-cols-[minmax(0,1fr)_220px] app-lg:gap-x-10 app-lg:grid-cols-[minmax(0,1fr)_300px] app-xl:gap-x-14 app-xl:grid-cols-[minmax(0,1.85fr)_minmax(0,1fr)]">
               <div className="order-1 md:col-start-1 md:row-start-1">
-              {/* Сумма к оплате */}
-              <DashboardHero
-                action={demo ? undefined : addPaymentAction}
-                wrapMenuButton={wrapMenuButton}
-                upcoming={upcomingPayments}
-                windowLabel={dayOptions.find((o) => o.value === upcomingDays)!.label}
-                currency={currency}
-                activeFilter={dueFilter}
-                onFilter={setDueFilter}
-                onOpenPayment={handleEditPayment}
-                isLoading={!hasLoadedPaymentsOnce && !errorPayments}
-              />
+                {/* Сумма к оплате: сегодня и просроченное */}
+                <DashboardHero
+                  action={demo ? undefined : addPaymentAction}
+                  wrapMenuButton={wrapMenuButton}
+                  overdue={overduePayments}
+                  dueToday={dueTodayPayments}
+                  currency={currency}
+                  isOverdueOpen={showOverdueList}
+                  onToggleOverdue={() => setIsOverdueOpen((open) => !open)}
+                  overdueListId={OVERDUE_LIST_ID}
+                  isLoading={!hasLoadedPaymentsOnce || Boolean(errorPayments)}
+                />
+                {/* Просроченные — только по запросу, со всеми действиями (в т.ч. пропущенные периоды серий) */}
+                {overduePayments.length > 0 && (
+                  <div
+                    id={OVERDUE_LIST_ID}
+                    hidden={!showOverdueList}
+                    className="ui-fade-in mt-1"
+                  >
+                    {showOverdueList && (
+                      <CompactPaymentList
+                        className={`ui-dim-transition ${isLoadingPayments ? "ui-refreshing" : ""}`}
+                        items={groupOverdueBySeries(overduePayments)}
+                        tone="overdue"
+                        onOpen={handleUpcomingOpen}
+                        onComplete={handleCompletePayment}
+                        onCompleteSeries={handleCompleteSeries}
+                        onMergeSeries={handleMergeSeries}
+                        onDelete={handleDeletePayment}
+                        selectedId={selectedMobilePaymentId}
+                      />
+                    )}
+                  </div>
+                )}
               </div>
               {/* Наблюдения: начинаются вровень с суммой к оплате и идут рядом со списком */}
               <div className="order-3 md:col-start-2 md:row-span-2 md:row-start-1 md:self-center">
@@ -1162,96 +1180,19 @@ const HomePage: React.FC<{ demo?: DashboardDemo }> = ({ demo }) => {
                   }
                 />
               </div>
-              {/* Ближайшие платежи */}
-              <Panel
-                className="order-2 md:col-start-1 md:row-start-2"
-                variant="plain"
-                title={t("Ближайшие платежи")}
-                actions={
-                  <>
-                    <DropdownButton
-                      className="h-7 rounded-md px-2 text-xs font-medium text-gray-600 hover:bg-gray-100 hover:text-gray-900 dark:text-gray-400 dark:hover:bg-white/[0.06] dark:hover:text-gray-100 transition-colors"
-                      label={dayOptions.find((o) => o.value === upcomingDays)!.label}
-                      options={dayOptions.map((opt) => ({
-                        label: opt.label,
-                        value: opt.value,
-                        onClick: () =>
-                          setUpcomingDays(opt.value as 3 | 7 | 10 | 14 | 21),
-                      }))}
-                      selectedValue={upcomingDays}
-                    />
-                    <Link
-                      to="/payments"
-                      className="hidden h-7 items-center gap-1 rounded-md px-2 text-xs font-medium text-gray-600 transition-colors hover:bg-gray-100 hover:text-gray-900 dark:text-gray-400 dark:hover:bg-white/[0.06] dark:hover:text-gray-100 md:inline-flex cursor-pointer"
-                    >
-                      {t("Все платежи")}
-                      <ArrowRightIcon className="size-3" />
-                    </Link>
-                  </>
-                }
-              >
-                {dueFilter && (
-                  <div className="mb-2 flex h-9 items-center justify-between gap-2 rounded-md bg-gray-50 px-3 text-xs dark:bg-white/[0.03]">
-                    <span className="text-gray-600 dark:text-gray-300">
-                      {dueFilter === "overdue"
-                        ? t("Показаны просроченные платежи")
-                        : t("Показаны платежи на сегодня")}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => setDueFilter(null)}
-                      className="font-medium text-gray-500 transition-colors hover:text-gray-900 dark:text-gray-400 dark:hover:text-gray-100 cursor-pointer"
-                    >
-                      {t("Показать все")}
-                    </button>
-                  </div>
-                )}
-                {!hasLoadedPaymentsOnce && !errorPayments && (
-                  <div className="ui-skeleton-delayed">
-                    <PaymentRowList payments={[]} mode="active" inset="plain" isLoading emptyMessage="" onOpen={handleEditPayment} />
-                  </div>
-                )}
-                {errorPayments && !isLoadingPayments && (
-                  <div className="md:p-4">
-                    <div className="ui-alert-error" role="alert">
-                      <span className="block sm:inline">{errorPayments.message}</span>
-                    </div>
-                  </div>
-                )}
-
-                {/* Не рендерим пустое состояние, пока не было хотя бы одной успешной загрузки */}
-                {!errorPayments && hasLoadedPaymentsOnce && (
-                  <div className={`ui-fade-in ui-dim-transition ${isLoadingPayments ? "ui-refreshing" : ""}`}>
-                    {upcomingPayments.length > 0 ? (
-                      // Один список для всех экранов: строки, сгруппированные по сроку
-                      <div ref={mobileListRef}>
-                        <PaymentRowList
-                          payments={filteredUpcoming}
-                          groupLimit={dueFilter ? undefined : 3}
-                          mode="active"
-                          inset="plain"
-                          emptyMessage={t("Нет предстоящих или просроченных платежей.")}
-                          onOpen={handleUpcomingOpen}
-                          onComplete={handleCompletePayment}
-                          onCompleteSeries={handleCompleteSeries}
-                          onMergeSeries={handleMergeSeries}
-                          onDelete={handleDeletePayment}
-                          onDownloadFile={handleDownloadFile}
-                          selectedId={selectedMobilePaymentId}
-                        />
-                      </div>
-                    ) : (
-                      <div className="flex h-40 flex-col items-center justify-center gap-1 px-6 text-center">
-                        <CheckCircleOutlineIcon className="mb-1 size-6 text-gray-300 dark:text-gray-600" />
-                        <p className="text-sm font-medium text-gray-900 dark:text-gray-100">
-                          {t("Нет предстоящих или просроченных платежей.")}
-                        </p>
-                      </div>
-                    )}
-                  </div>
-                )}
-              </Panel>
-              {/* Высота блока совпадает с высотой списка слева */}
+              {/* Ближайшие платежи: несколько ближайших по сроку, остальные — на странице платежей */}
+              <div className="order-2 min-w-0 md:col-start-1 md:row-start-2">
+                <UpcomingPaymentsWidget
+                  payments={nearestPayments}
+                  isLoading={!hasLoadedPaymentsOnce && !errorPayments}
+                  isRefreshing={isLoadingPayments}
+                  error={errorPayments && !isLoadingPayments ? errorPayments.message : null}
+                  onOpen={handleUpcomingOpen}
+                  onComplete={handleCompletePayment}
+                  onDelete={handleDeletePayment}
+                  selectedId={selectedMobilePaymentId}
+                />
+              </div>
             </div>
 
             {/* Статистика за выбранный период */}
@@ -1279,12 +1220,6 @@ const HomePage: React.FC<{ demo?: DashboardDemo }> = ({ demo }) => {
                 </div>
               </div>
 
-              {stats && !stats.conversionUnavailable && (
-                <p className="text-xs text-gray-500 dark:text-gray-400">
-                  {t(ratesNoteKey(stats), currency)}
-                </p>
-              )}
-
               {errorStats && (
                 <div className="ui-alert-error" role="alert">
                   {errorStats}
@@ -1299,7 +1234,7 @@ const HomePage: React.FC<{ demo?: DashboardDemo }> = ({ demo }) => {
                   {incomeAndCardsEnabled && <p className="flex flex-wrap gap-x-2"><span>{t("Доходы")}:</span><span className="tabular-nums">{formatCurrencyTotals(stats.originalTotals.income, locale) || "—"}</span></p>}
                 </div>
               ) : (
-              <div className="grid grid-cols-1 gap-x-6 gap-y-12 md:grid-cols-[minmax(0,1fr)_220px] app-lg:gap-x-10 app-lg:grid-cols-[minmax(0,1fr)_300px]">
+              <div className="grid grid-cols-1 gap-x-6 gap-y-12 md:grid-cols-[minmax(0,1fr)_220px] app-lg:gap-x-10 app-lg:grid-cols-[minmax(0,1fr)_300px] app-xl:gap-x-14 app-xl:grid-cols-[minmax(0,1.85fr)_minmax(0,1fr)]">
                 {/* Расходы: итоги периода и график */}
                 <Panel variant="plain">
                   {!stats ? (
@@ -1546,19 +1481,18 @@ const HomePage: React.FC<{ demo?: DashboardDemo }> = ({ demo }) => {
             className="hidden md:flex"
           >
             {dailyPaymentsModal.payments.length > 0 ? (
-              <ul className="space-y-1.5">
+              // Строки как в списках главной: иконка в круге, название, сумма; разделитель от колонки текста
+              <ul>
                 {dailyPaymentsModal.payments.map((p) => (
                   <li
                     key={p.id}
-                    className="flex items-center justify-between gap-3 px-3 h-11 rounded-md border border-[var(--ui-border)]"
+                    className="relative flex h-14 items-center gap-3 after:absolute after:bottom-0 after:left-12 after:right-0 after:h-px after:bg-black/[0.06] last:after:hidden dark:after:bg-white/[0.06]"
                   >
-                    <div className="flex items-center gap-3">
-                      <PaymentIconDisplay payment={p} sizeClass="h-6 w-6" />
-                      <span className="text-sm text-gray-900 dark:text-gray-100 truncate">
-                        {p.title}
-                      </span>
-                    </div>
-                    <span className="text-sm font-medium tabular-nums text-gray-900 dark:text-gray-100">
+                    <PaymentIconBadge payment={p} />
+                    <span className="min-w-0 flex-1 truncate text-sm font-medium text-gray-900 dark:text-gray-50">
+                      {p.title}
+                    </span>
+                    <span className="shrink-0 text-sm font-medium tabular-nums text-gray-900 dark:text-gray-50">
                       {formatMoney(p.amount, locale, p.currency)}
                     </span>
                   </li>
@@ -1593,19 +1527,18 @@ const HomePage: React.FC<{ demo?: DashboardDemo }> = ({ demo }) => {
                 : "")}
           >
             {dailyPaymentsModal.payments.length > 0 ? (
-              <ul className="space-y-1.5">
+              // Строки как в списках главной: иконка в круге, название, сумма; разделитель от колонки текста
+              <ul>
                 {dailyPaymentsModal.payments.map((p) => (
                   <li
                     key={p.id}
-                    className="flex items-center justify-between gap-3 px-3 h-11 rounded-md border border-[var(--ui-border)]"
+                    className="relative flex h-14 items-center gap-3 after:absolute after:bottom-0 after:left-12 after:right-0 after:h-px after:bg-black/[0.06] last:after:hidden dark:after:bg-white/[0.06]"
                   >
-                    <div className="flex items-center gap-3">
-                      <PaymentIconDisplay payment={p} sizeClass="h-6 w-6" />
-                      <span className="text-sm text-gray-900 dark:text-gray-100 truncate">
-                        {p.title}
-                      </span>
-                    </div>
-                    <span className="text-sm font-medium tabular-nums text-gray-900 dark:text-gray-100">
+                    <PaymentIconBadge payment={p} />
+                    <span className="min-w-0 flex-1 truncate text-sm font-medium text-gray-900 dark:text-gray-50">
+                      {p.title}
+                    </span>
+                    <span className="shrink-0 text-sm font-medium tabular-nums text-gray-900 dark:text-gray-50">
                       {formatMoney(p.amount, locale, p.currency)}
                     </span>
                   </li>

@@ -26,14 +26,15 @@ beforeEach(() => {
   mocks.currency = "RUB";
 });
 const stats = (currency: string): DashboardStats => calculateStatsFromPayments([], new Date(2026, 10, 1), new Date(2026, 10, 30), currency);
-const RATES_NOTE = (currency: string): string => `Оценка в ${currency} по курсу на дату операции`;
+// Суммы могут быть разбиты на несколько элементов, поэтому ищем по тексту всей страницы
+const pageText = (): string => document.body.textContent ?? "";
 
 describe("валюта профиля на главной", () => {
   it("перезагружает тот же период при смене валюты и не подписывает старые числа новой валютой", async () => {
     // Статистику периода и наблюдения страница грузит отдельными запросами к /stats.
     mocks.get.mockImplementation(async () => ({ data: { ...stats("RUB"), totalCompletedAmount: "12000" } }));
     const { rerender } = render(<MemoryRouter><HomePage /></MemoryRouter>);
-    expect((await screen.findAllByText(RATES_NOTE("RUB"))).length).toBeGreaterThan(0);
+    await waitFor(() => expect(pageText()).toMatch(/12\s000/));
     const callsBeforeSwitch = mocks.get.mock.calls.length;
 
     let resolve: (value: { data: DashboardStats }) => void = () => {};
@@ -42,12 +43,11 @@ describe("валюта профиля на главной", () => {
     mocks.currency = "EUR";
     rerender(<MemoryRouter><HomePage /></MemoryRouter>);
     await waitFor(() => expect(mocks.get.mock.calls.length).toBeGreaterThan(callsBeforeSwitch));
-    expect(screen.queryByText(RATES_NOTE("RUB"))).toBeNull();
-    expect(screen.queryByText(RATES_NOTE("EUR"))).toBeNull();
+    expect(pageText()).not.toMatch(/12\s000/);
 
     await act(async () => { resolve({ data: { ...stats("EUR"), totalCompletedAmount: "96" } }); });
-    expect((await screen.findAllByText(RATES_NOTE("EUR"))).length).toBeGreaterThan(0);
-    expect(screen.queryByText(/12.000/)).toBeNull();
+    await waitFor(() => expect(pageText()).toMatch(/96,00\s€/));
+    expect(pageText()).not.toMatch(/12\s000/);
   });
 
   it("показывает исходные валюты и сообщение, если пересчёт недоступен", async () => {

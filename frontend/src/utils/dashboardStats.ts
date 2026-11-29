@@ -1,12 +1,6 @@
 import type { PaymentData } from "../types/paymentData";
 import { convertCurrency, groupCurrencyTotals, type CurrencyTotal } from "./currencies";
 
-/** Подпись о курсах для пересчитанных сумм аналитики. */
-export function ratesNoteKey(stats: { usedCurrentRatesFallback?: boolean }): string {
-  return stats.usedCurrentRatesFallback
-    ? "Оценка в {1}; где нет исторического курса, использован текущий"
-    : "Оценка в {1} по курсу на дату операции";
-}
 import { parseCalendarDate, formatDateToLocal } from "./dateUtils";
 
 // rateDate — дата курса пересчёта; null означает текущий курс.

@@ -1,7 +1,7 @@
 import { useLanguage } from "../context/LanguageContext";
 import React from "react";
 import Table, { TableColumn } from "./Table";
-import PaymentIconDisplay from "./PaymentIconDisplay";
+import PaymentIconBadge from "./PaymentIconBadge";
 import { PencilIcon, TrashIcon } from "@heroicons/react/24/outline";
 import { BuiltinIcon } from "../utils/builtinIcons";
 import { localizedCategoryName } from "../utils/categoryLabel";
@@ -36,12 +36,12 @@ const CategoriesTable: React.FC<CategoriesTableProps> = ({
       header: t("Иконка"),
       thClassName: `${thBaseClassName} w-20`,
       cell: (category) => (
-        <PaymentIconDisplay
+        <PaymentIconBadge
           payment={{
             id: category.id,
             builtinIconName: category.builtinIconName,
           }}
-          sizeClass="h-6 w-6"
+          size="sm"
         />
       ),
     },

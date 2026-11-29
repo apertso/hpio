@@ -3,7 +3,6 @@ import React, { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import {
   ArrowRightOnRectangleIcon,
-  Cog6ToothIcon,
   UserIcon,
   HomeIcon,
   CreditCardIcon,
@@ -11,11 +10,9 @@ import {
   Squares2X2Icon,
   BanknotesIcon,
   TagIcon,
-  InformationCircleIcon,
   UsersIcon,
 } from "@heroicons/react/24/outline";
 import { User } from "../context/AuthContext";
-import { localizeHref } from "../i18n/localePath";
 import { useAvatarCache } from "../hooks/useAvatarCache";
 import { useBackHandler } from "../hooks/useBackHandler";
 
@@ -71,7 +68,7 @@ const MobileNavigationDrawer: React.FC<MobileNavigationDrawerProps> = ({
   onLogout,
   gesturesEnabled = true,
 }) => {
-  const { t, language } = useLanguage();
+  const { t } = useLanguage();
   const navigate = useNavigate();
   const [isVisible, setIsVisible] = useState(false);
   const [shouldRender, setShouldRender] = useState(false);
@@ -432,34 +429,6 @@ const MobileNavigationDrawer: React.FC<MobileNavigationDrawerProps> = ({
               </Link>
             );
           })}
-
-          <Link
-            to="/settings"
-            onClick={onClose}
-            className={`flex items-center gap-3 px-3 h-10 rounded-md text-sm font-medium transition-colors cursor-pointer ${
-              currentPath === "/settings"
-                ? "bg-gray-200/70 text-gray-900 dark:bg-white/[0.07] dark:text-gray-50"
-                : "text-gray-700 dark:text-gray-300 hover:bg-gray-200/50 dark:hover:bg-white/[0.04]"
-            }`}
-          >
-            <Cog6ToothIcon
-              className={`size-[18px] ${
-                currentPath === "/settings"
-                  ? ""
-                  : "text-gray-500 dark:text-gray-400"
-              }`}
-            />
-            {t("Настройки")}
-          </Link>
-          <Link
-            to={localizeHref(language, "/about")}
-            onClick={onClose}
-            aria-current={currentPath === localizeHref(language, "/about") ? "page" : undefined}
-            className="flex items-center gap-3 px-3 h-10 rounded-md text-sm font-medium transition-colors cursor-pointer text-gray-700 dark:text-gray-300 hover:bg-gray-200/50 dark:hover:bg-white/[0.04] aria-[current=page]:bg-gray-200/70 dark:aria-[current=page]:bg-white/[0.07]"
-          >
-            <InformationCircleIcon aria-hidden="true" className="size-[18px] text-gray-500 dark:text-gray-400" />
-            {t("О сервисе")}
-          </Link>
         </nav>
 
         {/* Кнопка выхода в нижней части */}

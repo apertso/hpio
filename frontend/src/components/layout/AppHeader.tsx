@@ -41,9 +41,13 @@ export interface AppHeaderSlots {
 
 export const AppHeaderSlotsContext = createContext<AppHeaderSlots | null>(null);
 
-// Квадратная иконка-кнопка без рамки — единый вид для всех действий шапки
-export const HEADER_ICON_BUTTON_CLASS =
-  "relative flex size-9 md:size-8 shrink-0 items-center justify-center rounded-md text-gray-600 transition-colors hover:bg-gray-100 hover:text-gray-900 dark:text-gray-300 dark:hover:bg-white/[0.06] dark:hover:text-gray-50 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-500 disabled:pointer-events-none disabled:opacity-40";
+// Квадратная иконка-кнопка без рамки — единый вид для всех действий шапки (размер задаётся отдельно)
+const HEADER_ICON_BUTTON_BASE =
+  "relative flex shrink-0 items-center justify-center rounded-md text-gray-600 transition-colors hover:bg-gray-100 hover:text-gray-900 dark:text-gray-300 dark:hover:bg-white/[0.06] dark:hover:text-gray-50 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-500 disabled:pointer-events-none disabled:opacity-40";
+export const HEADER_ICON_BUTTON_CLASS = `${HEADER_ICON_BUTTON_BASE} size-9 md:size-8`;
+// Кнопка навигации мобильной шапки (меню / назад) — основное действие шапки, поэтому чуть крупнее
+// остальных иконок. Размер кнопки учитывает подпись «К оплате» на главной (DashboardHero).
+export const HEADER_NAV_BUTTON_CLASS = `${HEADER_ICON_BUTTON_BASE} size-10 [&_svg]:size-6`;
 
 interface HeaderIconButtonProps
   extends React.ButtonHTMLAttributes<HTMLButtonElement> {

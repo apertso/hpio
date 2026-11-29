@@ -6,8 +6,7 @@ import {
   ChevronDownIcon,
   MagnifyingGlassIcon,
 } from "@heroicons/react/24/outline";
-import PaymentIconDisplay from "./PaymentIconDisplay";
-import Icon from "./Icon";
+import PaymentIconBadge from "./PaymentIconBadge";
 import Overlay from "./Overlay";
 import { useDropdown } from "../hooks/useDropdown";
 
@@ -109,29 +108,19 @@ const IconSelector: React.FC<IconSelectorProps> = ({
     onIconChange(null);
   };
 
+  // Иконка выглядит так же, как в списках платежей: цветной значок в мягком круге
   const IconDisplay = ({
     iconName,
-    sizeClass = "h-6 w-6",
+    size,
   }: {
     iconName: BuiltinIcon | null;
-    sizeClass?: string;
-  }) => {
-    if (!iconName) {
-      return (
-        <Icon className={`${sizeClass} text-gray-400 dark:text-gray-300`} />
-      );
-    }
-    const paymentDataForDisplay = {
-      id: "icon-selector-preview",
-      builtinIconName: iconName,
-    };
-    return (
-      <PaymentIconDisplay
-        payment={paymentDataForDisplay}
-        sizeClass={sizeClass}
-      />
-    );
-  };
+    size: "xs" | "md";
+  }) => (
+    <PaymentIconBadge
+      payment={{ id: iconName ?? "icon-selector-preview", builtinIconName: iconName }}
+      size={size}
+    />
+  );
 
   return (
     <div className="flex flex-col gap-1.5">
@@ -162,7 +151,7 @@ const IconSelector: React.FC<IconSelectorProps> = ({
         >
           <span className="flex items-center gap-2 flex-1 min-w-0">
             <span className="flex items-center">
-              <IconDisplay iconName={selectedIconName} sizeClass="h-5 w-5" />
+              <IconDisplay iconName={selectedIconName} size="xs" />
             </span>
             <span
               className={`text-sm truncate ${
@@ -229,15 +218,14 @@ const IconSelector: React.FC<IconSelectorProps> = ({
                 type="button"
                 onClick={() => handleSelectBuiltinIcon(iconName)}
                 disabled={isSelectionLocked}
-                className={`aspect-square flex items-center justify-center rounded-lg transition-all duration-200 disabled:opacity-50 outline-none focus:ring-2 focus:ring-indigo-500 focus:ring-offset-1 dark:focus:ring-offset-gray-800
-                  ${
-                    selectedIconName === iconName
-                      ? "bg-slate-100 border-2 border-indigo-500 text-indigo-600 dark:bg-slate-800 dark:border-indigo-400 dark:text-indigo-300 shadow-sm"
-                      : "border border-gray-200 dark:border-gray-700 hover:border-gray-300 dark:hover:border-gray-600 hover:bg-gray-50 dark:hover:bg-gray-700 text-gray-500 dark:text-gray-400"
-                  }`}
+                className={`flex aspect-square items-center justify-center rounded-lg transition-colors disabled:opacity-50 outline-none cursor-pointer focus-visible:ring-2 focus-visible:ring-indigo-500 ${
+                  selectedIconName === iconName
+                    ? "bg-indigo-50 ring-2 ring-indigo-500 dark:bg-indigo-500/10 dark:ring-indigo-400"
+                    : "hover:bg-gray-100 dark:hover:bg-white/[0.06]"
+                }`}
                 title={t(iconTranslations[iconName] || iconName)}
               >
-                <IconDisplay iconName={iconName} sizeClass="h-5 w-5" />
+                <IconDisplay iconName={iconName} size="md" />
               </button>
             ))}
             {filteredIcons.length === 0 && (

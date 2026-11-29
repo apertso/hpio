@@ -9,7 +9,7 @@ import {
   MinusIcon,
 } from "@heroicons/react/24/outline";
 import { useLanguage } from "../../context/LanguageContext";
-import { ratesNoteKey, type AnalyticsPayment } from "../../utils/dashboardStats";
+import type { AnalyticsPayment } from "../../utils/dashboardStats";
 import { formatMoney } from "../../utils/currencies";
 import { getInsightDayCount, type InsightPeriod } from "../../utils/dashboardInsights";
 import { parseCalendarDate } from "../../utils/dateUtils";
@@ -19,7 +19,6 @@ import { CategoryAmount } from "./CategoryBreakdown";
 interface InsightsStats {
   totalCompletedAmount: string | number | null;
   conversionUnavailable: boolean;
-  usedCurrentRatesFallback?: boolean;
   allPaymentsInMonth: AnalyticsPayment[];
 }
 
@@ -83,15 +82,16 @@ const ShareRing: React.FC<{ percent: number; color: string }> = ({ percent, colo
   );
 };
 
-// Мини-столбики: выделенный элемент акцентом, остальные — серым
+// Мини-столбики: выделенный элемент акцентом, остальные — серым.
+// Ширина столбика фиксирована: при двух-трёх категориях они не растягиваются в сплошные блоки.
 const MiniBars: React.FC<{ values: number[]; highlight: number; color: string }> = ({ values, highlight, color }) => {
   const max = Math.max(1, ...values);
   return (
-    <span className="flex h-6 w-10 items-end gap-[2px]" aria-hidden="true">
+    <span className="flex h-6 w-10 items-end justify-center gap-[3px]" aria-hidden="true">
       {values.map((v, i) => (
         <span
           key={i}
-          className={`flex-1 rounded-t-[2px] ${i === highlight ? "" : "bg-gray-300 dark:bg-white/20"}`}
+          className={`w-1.5 rounded-t-[2px] ${i === highlight ? "" : "bg-gray-300 dark:bg-white/20"}`}
           style={{ height: `${Math.max(12, (v / max) * 100)}%`, backgroundColor: i === highlight ? color : undefined }}
         />
       ))}
@@ -160,7 +160,8 @@ const DashboardInsights: React.FC<DashboardInsightsProps> = ({
             </span>
           </span>
         ),
-        visual: <ShareRing percent={share} color={accent} />,
+        // Единственный платёж — всегда 100%: полное кольцо ничего не сообщает
+        visual: completed.length > 1 ? <ShareRing percent={share} color={accent} /> : undefined,
         onClick: () => onOpenPayment(biggest.id),
       });
     }
@@ -193,7 +194,10 @@ const DashboardInsights: React.FC<DashboardInsightsProps> = ({
             {formatMoney(top.amount, locale, currency)} · {share.toFixed(0)}%
           </>
         ),
-        visual: <MiniBars values={ranked.slice(0, 5).map((c) => c.amount)} highlight={0} color={accent} />,
+        // Сравнивать есть с чем только при двух и более категориях; одна категория — это просто 100%
+        visual: ranked.length > 1
+          ? <MiniBars values={ranked.slice(0, 5).map((c) => c.amount)} highlight={0} color={accent} />
+          : undefined,
       });
     }
 
@@ -283,7 +287,6 @@ const DashboardInsights: React.FC<DashboardInsightsProps> = ({
   return (
     <section className="@container ui-fade-in rounded-xl bg-gray-50 p-1.5 dark:bg-white/[0.03]" aria-label={t("Наблюдения")}>
       {header}
-      <p className="px-3 pb-2 text-xs text-gray-500 dark:text-gray-400">{t(ratesNoteKey(stats ?? {}), currency)}</p>
       <ul className="space-y-0.5">
         {rows.map((row) => {
           const Icon = row.icon;

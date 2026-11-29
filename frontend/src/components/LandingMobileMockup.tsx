@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactElement } from "react";
 import { Bars3Icon } from "@heroicons/react/24/outline";
-import { FloatingActionButton, HEADER_ICON_BUTTON_CLASS } from "./layout/AppHeader";
+import { FloatingActionButton, HEADER_NAV_BUTTON_CLASS } from "./layout/AppHeader";
 import { useLanguage } from "../context/LanguageContext";
 import { UiSurfaceContext } from "../context/UiSurfaceContext";
 import { useLandingDashboardDemo } from "../hooks/useLandingDashboardDemo";
@@ -79,7 +79,7 @@ export function LandingMobileMockup(): ReactElement {
             */}
             <div className="relative min-h-0 flex-1 overflow-hidden">
               <header className="pointer-events-none absolute inset-x-0 top-0 z-30 flex h-14 items-center gap-1 px-2">
-                <span className={`${HEADER_ICON_BUTTON_CLASS} bg-[var(--ui-bg)]/80 backdrop-blur-md [&_svg]:size-5`}>
+                <span className={`${HEADER_NAV_BUTTON_CLASS} bg-[var(--ui-bg)]/80 backdrop-blur-md`}>
                   <Bars3Icon />
                 </span>
               </header>

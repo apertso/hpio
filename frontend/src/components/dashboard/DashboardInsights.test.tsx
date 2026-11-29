@@ -76,6 +76,25 @@ describe("наблюдения расходов", () => {
     expect(screen.getByText(/100%/)).toBeTruthy();
   });
 
+  it("не рисует мини-графики, когда сравнивать не с чем", () => {
+    // Визуализация строки — это aria-hidden элемент внутри строки (иконка строки — svg без aria-hidden)
+    const visualOf = (label: string): Element | null =>
+      screen.getByText(label).closest("li")?.querySelector("span[aria-hidden='true']") ?? null;
+    const withCategory = (id: string, amount: number, category: string): AnalyticsPayment => ({
+      ...payment(id, amount), transactionCategory: { id: category, name: category },
+    });
+
+    // Одна категория и один платёж — это 100%, график ничего не добавляет к подписи
+    const { rerender } = render(<DashboardInsights {...props} stats={{ conversionUnavailable: false, totalCompletedAmount: "70", allPaymentsInMonth: [withCategory("Аптека", 70, "Здоровье")] }} />);
+    expect(visualOf("Больше всего тратите на")).toBeNull();
+    expect(visualOf("Крупнейшая трата")).toBeNull();
+
+    // Несколько категорий и платежей — графики снова показывают соотношение
+    rerender(<DashboardInsights {...props} stats={{ conversionUnavailable: false, totalCompletedAmount: "100", allPaymentsInMonth: [withCategory("Аптека", 70, "Здоровье"), withCategory("Такси", 30, "Транспорт")] }} />);
+    expect(visualOf("Больше всего тратите на")).not.toBeNull();
+    expect(visualOf("Крупнейшая трата")).not.toBeNull();
+  });
+
   it("скрывает старые наблюдения во время загрузки нового периода", () => {
     render(<DashboardInsights {...props} isLoading />);
     expect(screen.getByRole("region", { name: "Наблюдения" }).getAttribute("aria-busy")).toBe("true");

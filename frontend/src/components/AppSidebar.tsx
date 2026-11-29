@@ -407,18 +407,9 @@ const AppSidebar: React.FC<{ demo?: boolean }> = ({ demo = false }) => {
         </nav>
       )}
 
-      {/* Нижняя часть: статус синхронизации, настройки, знак приложения */}
+      {/* Нижняя часть: статус синхронизации, знак приложения */}
       <div className="mt-auto flex flex-col gap-px">
         {!demo && <SidebarSyncStatus collapsed={collapsed} />}
-        <Link
-          to="/settings"
-          className={itemClass(path.startsWith("/settings"))}
-          aria-current={path.startsWith("/settings") ? "page" : undefined}
-          title={collapsed ? t("Настройки") : undefined}
-        >
-          <Cog6ToothIcon className="size-4 shrink-0 text-gray-500" />
-          {!collapsed && <span className="truncate">{t("Настройки")}</span>}
-        </Link>
         <div
           className={`mt-2 flex h-7 items-center gap-2 text-xs text-gray-400 dark:text-gray-500 ${
             collapsed ? "justify-center" : "px-2"

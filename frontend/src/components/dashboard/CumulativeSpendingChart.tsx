@@ -240,17 +240,25 @@ const CumulativeSpendingChart: React.FC<CumulativeSpendingChartProps> = ({
               )}
             </svg>
 
-            {/* Отметка «сегодня» */}
-            {todayIndex !== null && (
-              <div
-                className="pointer-events-none absolute inset-y-0 w-px border-l border-dashed border-gray-300 dark:border-white/15"
-                style={{ left: `${(x(todayIndex) / 1000) * 100}%` }}
-              >
-                <span className="absolute -top-0.5 left-1.5 text-[11px] text-gray-400 dark:text-gray-500">
-                  {hourly ? t("Сейчас") : t("Сегодня")}
-                </span>
-              </div>
-            )}
+            {/* Отметка «сегодня»: подпись — плашка на верхнем конце линии. Плашка с фоном не пересекается
+                пунктиром плана, а у краёв графика прижимается внутрь, чтобы не выходить за его границы */}
+            {todayIndex !== null && (() => {
+              const todayLeft = (x(todayIndex) / 1000) * 100;
+              const labelShift = todayLeft < 8 ? "0%" : todayLeft > 92 ? "-100%" : "-50%";
+              return (
+                <div
+                  className="pointer-events-none absolute inset-y-0 w-px border-l border-dashed border-gray-300 dark:border-white/15"
+                  style={{ left: `${todayLeft}%` }}
+                >
+                  <span
+                    className="absolute left-0 top-0 whitespace-nowrap rounded-[4px] bg-[var(--ui-surface)] px-1.5 text-[11px] leading-4 text-gray-500 ring-1 ring-[var(--ui-border)] dark:text-gray-400"
+                    style={{ transform: `translate(${labelShift}, -50%)` }}
+                  >
+                    {hourly ? t("Сейчас") : t("Сегодня")}
+                  </span>
+                </div>
+              );
+            })()}
 
             {/* Конечная точка оплаченной линии */}
             {lastPaid && hovered === null && (

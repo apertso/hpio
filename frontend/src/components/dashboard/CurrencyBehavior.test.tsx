@@ -15,21 +15,25 @@ const payment = (id: string, amount: number, currency: string, convertedAmount: 
 const mixed = [payment("Доллары", 120, "USD", 12000), payment("Евро", 80, "EUR", 10000)];
 
 describe("валюты виджетов", () => {
-  it("сохраняет валюты героя, просроченных и сегодняшних платежей", () => {
-    vi.useFakeTimers();
-    vi.setSystemTime(new Date(2026, 10, 20, 12));
-    try {
-      const upcoming = mixed.map((p) => ({ ...p, status: "upcoming" as const }));
-      const { container, rerender } = render(<DashboardHero upcoming={upcoming} currency="RUB" windowLabel="10 дней" activeFilter={null} onFilter={vi.fn()} onOpenPayment={vi.fn()} />);
-      expect(container.textContent).toContain("$");
-      expect(container.textContent).toContain("€");
-      expect(container.textContent).not.toContain("₽");
-      expect(screen.getByRole("button", { name: /Сегодня/ }).textContent).toContain(formatCurrencyTotals(upcoming, "ru-RU"));
-      rerender(<DashboardHero upcoming={upcoming.map((p) => ({ ...p, status: "overdue" }))} currency="EUR" windowLabel="10 дней" activeFilter={null} onFilter={vi.fn()} onOpenPayment={vi.fn()} />);
-      expect(screen.getByRole("button", { name: /Просрочено/ }).textContent).toContain(formatCurrencyTotals(upcoming, "ru-RU"));
-    } finally {
-      vi.useRealTimers();
-    }
+  it("сохраняет валюты героя и просроченных платежей", () => {
+    const heroProps = { currency: "RUB", isOverdueOpen: false, onToggleOverdue: vi.fn(), overdueListId: "overdue" };
+    const dueToday = mixed.map((p) => ({ ...p, status: "upcoming" as const }));
+    const overdue = mixed.map((p) => ({ ...p, status: "overdue" as const }));
+    const { container, rerender } = render(<DashboardHero {...heroProps} overdue={[]} dueToday={dueToday} />);
+    expect(container.textContent).toContain("$");
+    expect(container.textContent).toContain("€");
+    expect(container.textContent).not.toContain("₽");
+    expect(screen.queryByRole("button", { name: /Просрочено/ })).toBeNull();
+
+    // Есть и сегодняшние, и просроченные: под суммой — количество и сумма просроченных
+    rerender(<DashboardHero {...heroProps} overdue={overdue} dueToday={[payment("Рубли", 100, "RUB", 100)]} />);
+    expect(screen.getByRole("button", { name: /Просрочено/ }).textContent).toContain(formatCurrencyTotals(overdue, "ru-RU"));
+
+    // Всё к оплате просрочено: сумма уже показана выше, под ней только количество
+    rerender(<DashboardHero {...heroProps} overdue={overdue} dueToday={[]} />);
+    const overdueButton = screen.getByRole("button", { name: /Просрочено/ });
+    expect(overdueButton.textContent).toContain("2");
+    expect(overdueButton.textContent).not.toContain(formatCurrencyTotals(overdue, "ru-RU"));
   });
 
   it("группирует валюты заголовка и скрытых строк, сохраняя суммы отдельных строк", () => {
@@ -55,7 +59,6 @@ describe("валюты виджетов", () => {
     expect(biggest.textContent).toContain("Доллары");
     expect(biggest.textContent).toContain(formatMoney(12000, "ru-RU", "RUB"));
     expect(screen.getByText("Больше всего тратите на").closest("li")?.textContent).toContain("Доллары");
-    expect(screen.getByText(/Оценка в RUB/)).toBeTruthy();
     fireEvent.click(biggest);
     expect(onOpenPayment).toHaveBeenCalledWith("Доллары");
   });

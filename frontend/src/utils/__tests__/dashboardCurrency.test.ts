@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { convertCurrency, formatCurrencyTotals, groupCurrencyTotals } from "../currencies";
-import { calculateStatsFromPayments, previousCompletedTotal, ratesNoteKey } from "../dashboardStats";
+import { calculateStatsFromPayments, previousCompletedTotal } from "../dashboardStats";
 import type { PaymentData } from "../../types/paymentData";
 
 // Серверный расчёт статистики проверяется в tests/dashboardCurrencyBackend.test.ts.
@@ -26,11 +26,6 @@ describe("валюты аналитики", () => {
     expect(previousCompletedTotal(previous, "EUR")).toBe(176);
     expect(previousCompletedTotal(previous, "RUB")).toBeNull();
     expect(previousCompletedTotal({ ...previous, totalCompletedAmount: null, conversionUnavailable: true }, "EUR")).toBeNull();
-  });
-
-  it("подписывает, по каким курсам сделана оценка", () => {
-    expect(ratesNoteKey({})).toBe("Оценка в {1} по курсу на дату операции");
-    expect(ratesNoteKey({ usedCurrentRatesFallback: true })).toBe("Оценка в {1}; где нет исторического курса, использован текущий");
   });
 
   it("в офлайне показывает исходные валюты вместо выдуманной конвертации и не выдумывает доход", () => {

@@ -31,7 +31,7 @@ import AppSidebar from './components/AppSidebar';
 import { UiSurfaceContext } from './context/UiSurfaceContext';
 import {
   AppHeaderSlotsContext,
-  HEADER_ICON_BUTTON_CLASS,
+  HEADER_NAV_BUTTON_CLASS,
 } from './components/layout/AppHeader';
 import MobileNavigationDrawer from './components/MobileNavigationDrawer';
 import VerificationBanner, {
@@ -565,7 +565,7 @@ function App() {
           <button
             type="button"
             onClick={goBackFromEditPage}
-            className={`${HEADER_ICON_BUTTON_CLASS} [&_svg]:size-5`}
+            className={HEADER_NAV_BUTTON_CLASS}
             aria-label={t('Назад')}
             title={t('Назад')}
           >
@@ -575,7 +575,7 @@ function App() {
           <button
             type="button"
             onClick={() => setIsMobileDrawerOpen(true)}
-            className={`${HEADER_ICON_BUTTON_CLASS} [&_svg]:size-5 ${
+            className={`${HEADER_NAV_BUTTON_CLASS} ${
               isMobileHeaderFloating ? floatingButtonClass : ''
             }`}
             aria-label={t('Меню')}

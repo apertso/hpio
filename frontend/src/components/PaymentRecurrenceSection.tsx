@@ -178,6 +178,27 @@ const generateRuleFromState = (state: RecurrenceState): string | null => {
   return rule;
 };
 
+// Строит полное состояние из RRULE с подстановкой значений по умолчанию от даты платежа
+const buildStateFromRule = (
+  rule: string | null | undefined,
+  dueDate: Date | null | undefined
+): RecurrenceState => {
+  const initialWeekday = dueDate ? weekdayMap[dueDate.getDay()] : "MO";
+  return {
+    interval: 1,
+    freq: "MONTHLY",
+    byday: [initialWeekday],
+    monthday_type: "BYMONTHDAY",
+    bymonthday: dueDate?.getDate() || new Date().getDate(),
+    bysetpos: 1,
+    byday_pos: initialWeekday,
+    end_type: "NEVER",
+    until: null,
+    count: 10,
+    ...parseRrule(rule),
+  };
+};
+
 const PaymentRecurrenceSection: React.FC<PaymentRecurrenceSectionProps> = ({
   onRuleChange,
   isSubmitting,
@@ -185,109 +206,74 @@ const PaymentRecurrenceSection: React.FC<PaymentRecurrenceSectionProps> = ({
   dueDate,
 }) => {
   const { t, locale } = useLanguage();
-  const shouldNotifyRef = useRef(false);
-  const [state, setState] = useState<RecurrenceState>(() => {
-    const parsed = parseRrule(currentRule);
-    const initialDayOfMonth = dueDate?.getDate() || new Date().getDate();
-    const initialWeekday = dueDate ? weekdayMap[dueDate.getDay()] : "MO";
-
-    return {
-      interval: 1,
-      freq: "MONTHLY",
-      byday: [initialWeekday],
-      monthday_type: "BYMONTHDAY",
-      bymonthday: initialDayOfMonth,
-      bysetpos: 1,
-      byday_pos: initialWeekday,
-      end_type: "NEVER",
-      until: null,
-      count: 10,
-      ...parsed,
-    };
-  });
+  const [state, setState] = useState<RecurrenceState>(() =>
+    buildStateFromRule(currentRule, dueDate)
+  );
+  // Актуальное состояние для синхронных вычислений вне рендера
+  const stateRef = useRef<RecurrenceState>(state);
+  // Последнее правило, которое компонент сам отправил родителю.
+  // Нужно, чтобы не перезаписывать локальное состояние «эхом» собственного изменения
+  // (иначе возникает бесконечный цикл и мерцание между значениями).
+  const lastEmittedRuleRef = useRef<string | null | undefined>(undefined);
+  const dueDateRef = useRef(dueDate);
+  dueDateRef.current = dueDate;
+  const onRuleChangeRef = useRef(onRuleChange);
+  onRuleChangeRef.current = onRuleChange;
 
   const dueDateWeekday = useMemo(() => {
     return dueDate ? weekdayMap[dueDate.getDay()] : null;
   }, [dueDate]);
 
-  // Sync local state with currentRule
-  useEffect(() => {
-    const initialDayOfMonth = dueDate?.getDate() || new Date().getDate();
-    const initialWeekday = dueDate ? weekdayMap[dueDate.getDay()] : "MO";
-    if (currentRule) {
-      const parsed = parseRrule(currentRule);
-      setState((prev) => ({
-        ...prev,
-        interval: 1,
-        freq: "MONTHLY",
-        byday: [initialWeekday],
-        monthday_type: "BYMONTHDAY",
-        bymonthday: initialDayOfMonth,
-        bysetpos: 1,
-        byday_pos: initialWeekday,
-        end_type: "NEVER",
-        until: null,
-        count: 10,
-        ...parsed,
-      }));
-    } else {
-      setState({
-        interval: 1,
-        freq: "MONTHLY",
-        byday: [initialWeekday],
-        monthday_type: "BYMONTHDAY",
-        bymonthday: initialDayOfMonth,
-        bysetpos: 1,
-        byday_pos: initialWeekday,
-        end_type: "NEVER",
-        until: null,
-        count: 10,
-      });
-    }
-  }, [currentRule, dueDate]);
+  const emitRule = useCallback((next: RecurrenceState): void => {
+    const rule = generateRuleFromState(next);
+    lastEmittedRuleRef.current = rule;
+    onRuleChangeRef.current(rule);
+  }, []);
 
   const updateState = useCallback(
-    (part: Partial<RecurrenceState>, triggerRuleChange = false) => {
-      setState((prevState) => {
-        const newState = { ...prevState, ...part };
-        if (triggerRuleChange) {
-          shouldNotifyRef.current = true;
-        }
-        return newState;
-      });
+    (part: Partial<RecurrenceState>, triggerRuleChange = false): void => {
+      const next = { ...stateRef.current, ...part };
+      stateRef.current = next;
+      setState(next);
+      if (triggerRuleChange) {
+        emitRule(next);
+      }
     },
-    []
+    [emitRule]
   );
 
+  // Синхронизация с внешним правилом (например, после reset формы).
+  // Собственные изменения компонента пропускаются.
   useEffect(() => {
-    if (!shouldNotifyRef.current) return;
-    shouldNotifyRef.current = false;
-    onRuleChange(generateRuleFromState(state));
-  }, [state, onRuleChange]);
+    if (currentRule && currentRule === lastEmittedRuleRef.current) return;
+    const next = buildStateFromRule(currentRule, dueDateRef.current);
+    stateRef.current = next;
+    setState(next);
+    if (!currentRule) {
+      // Правила ещё нет — инициализируем его значениями по умолчанию
+      emitRule(next);
+    }
+  }, [currentRule, emitRule]);
 
-  // Sync state with dueDate changes
+  // Синхронизация с изменением даты платежа (сравниваем по значению, а не по ссылке)
+  const dueDateTime = dueDate ? dueDate.getTime() : null;
+  const prevDueDateTimeRef = useRef(dueDateTime);
   useEffect(() => {
-    if (!dueDate) return;
-    const dayOfMonth = dueDate.getDate();
-    const weekday = weekdayMap[dueDate.getDay()];
+    // При монтировании состояние уже построено с учётом даты — пропускаем
+    if (prevDueDateTimeRef.current === dueDateTime) return;
+    prevDueDateTimeRef.current = dueDateTime;
+    const date = dueDateRef.current;
+    if (!date) return;
+    const weekday = weekdayMap[date.getDay()];
     const updates: Partial<RecurrenceState> = {
-      bymonthday: dayOfMonth,
+      bymonthday: date.getDate(),
       byday_pos: weekday,
     };
-    if (state.freq === "WEEKLY") {
+    if (stateRef.current.freq === "WEEKLY") {
       updates.byday = [weekday];
     }
     updateState(updates, true);
-  }, [dueDate, state.freq, updateState]);
-
-  // Initialize rule on mount
-  useEffect(() => {
-    if (!currentRule) {
-      const initialRule = generateRuleFromState(state);
-      onRuleChange(initialRule);
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [dueDateTime, updateState]);
 
   const handleWeekdayToggle = useCallback(
     (day: string) => {

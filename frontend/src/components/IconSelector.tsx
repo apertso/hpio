@@ -57,6 +57,12 @@ const iconTranslations: Record<string, string> = {
   parking: "Парковка",
   gas: "Заправка",
   taxi: "Такси",
+  charity: "Благотворительность",
+  kids: "Детские товары",
+  stationery: "Канцтовары",
+  "public-transport": "Общественный транспорт",
+  travel: "Путешествия",
+  household: "Хозтовары",
 };
 
 export interface IconSelectorProps {

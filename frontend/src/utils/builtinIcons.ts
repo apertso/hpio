@@ -47,6 +47,12 @@ import {
   ParkingIcon,
   GasStationIcon,
   TaxiIcon,
+  CharityIcon,
+  KidsIcon,
+  StationeryIcon,
+  PublicTransportIcon,
+  TravelIcon,
+  HouseholdIcon,
 } from "../components/CustomIcons";
 
 export const builtinIconComponents = {
@@ -96,6 +102,12 @@ export const builtinIconComponents = {
   parking: ParkingIcon,
   gas: GasStationIcon,
   taxi: TaxiIcon,
+  charity: CharityIcon,
+  kids: KidsIcon,
+  stationery: StationeryIcon,
+  "public-transport": PublicTransportIcon,
+  travel: TravelIcon,
+  household: HouseholdIcon,
 } as const;
 
 export const builtinIcons = Object.keys(builtinIconComponents) as BuiltinIcon[];

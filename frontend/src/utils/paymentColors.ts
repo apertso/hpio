@@ -100,6 +100,12 @@ const iconColorMap: Record<BuiltinIcon, string> = {
   parking: "#3b82f6", // blue-500
   gas: "#ef4444", // red-500
   taxi: "#f59e0b", // amber-500
+  charity: "#be123c", // rose-700
+  kids: "#38bdf8", // sky-400
+  stationery: "#0d9488", // teal-600
+  "public-transport": "#0369a1", // sky-700
+  travel: "#d97706", // amber-600
+  household: "#65a30d", // lime-600
 };
 
 export const getIconColorByName = (name: string): string => {
